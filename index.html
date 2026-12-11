@@ -1127,7 +1127,7 @@ function finChips(){const w=S.fw;return `<div class="seg" style="margin-bottom:1
 function viewFin(){
   if(!S.fw)S.fw=(S.me==='Alex'?'alex':'dai');
   if(S.fw==='all')return viewFinAll();
-  setW(S.fw);return finChips()+viewFinW();
+  setW(S.fw);if(S.fw==='alex'&&!marcAuto&&marcFonte()&&S.fins.alex.cfg.marcChave){marcAuto=true;setTimeout(()=>marcPull(true),300)}return finChips()+viewFinW();
 }
 function viewFinAll(){
   const m=S.fmes||(S.fmes=ym(new Date()));let h=finChips()+`<div class="mnav"><button data-act="fprev">‹</button><b>${mesLabel(m)}</b><button data-act="fnext">›</button></div>`;
@@ -1170,7 +1170,7 @@ function viewFinW(){
    <div class="hint" style="margin-top:10px">${doc.obs?'📝 '+esc(doc.obs)+' · ':''}<a href="#" data-act="fobs" style="color:var(--acc);font-weight:700">${doc.obs?'editar anotação':'+ anotação do mês'}</a></div></div>`;
   // receitas
   h+=`<div class="sec"><h2>Receitas</h2><span>${brl(r.rec)}</span></div><div class="list">`+(c.fontes.length?c.fontes.map(f=>{const v=fRec(m,f);const d=S.fin.meses[m];const prev=!(d&&d.rec&&d.rec[f.id]!=null)&&v>0;
-    return `<button class="it" data-act="fval" data-k="rec" data-id="${esc(f.id)}"><div class="ic">💵</div><div class="x"><b>${esc(f.nome)}</b><small>${recItens(m,f).length?recItens(m,f).map(x=>esc(x.nome||'—')+' '+brl(x.v)).join(' · '):prev?'previsto (padrão)':v?'lançado':'sem valor neste mês'}</small></div><div class="v" style="color:${v?'#1f6b45':'var(--mute)'}">${brl(v)}</div></button>`}).join(''):'<div class="empty">Nenhuma fonte de receita ainda.</div>')+`</div><button class="btn light sm" data-act="fnovo" data-k="rec" style="margin-top:8px">+ Receita</button>`;
+    return `<button class="it" data-act="fval" data-k="rec" data-id="${esc(f.id)}"><div class="ic">💵</div><div class="x"><b>${esc(f.nome)}</b><small>${recItens(m,f).length?recItens(m,f).map(x=>esc(x.nome||'—')+' '+brl(x.v)).join(' · '):prev?'previsto (padrão)':v?'lançado':'sem valor neste mês'}</small></div><div class="v" style="color:${v?'#1f6b45':'var(--mute)'}">${brl(v)}</div></button>`}).join(''):'<div class="empty">Nenhuma fonte de receita ainda.</div>')+`</div><button class="btn light sm" data-act="fnovo" data-k="rec" style="margin-top:8px">+ Receita</button>${S.fw==='alex'&&marcFonte()?`<button class="btn light sm" data-act="marcpull" style="margin-top:8px;margin-left:6px">⟳ Puxar da marcenaria</button>`:''}`;
   // compromissos
   const itens=c.itens.map(i=>({i,...fComp(m,i)}));const vis=itens.filter(x=>x.v>0);const ocultos=itens.length-vis.length;
   const lista=S.fall?itens:vis;const grupos={};for(const x of lista)(grupos[x.i.tipo||'Diversos']=grupos[x.i.tipo||'Diversos']||[]).push(x);
@@ -1197,6 +1197,45 @@ function cliRow(n,v){return `<div class="fcli" style="display:grid;grid-template
 function lerClis(){return [...document.querySelectorAll('.fcli')].map(r=>({nome:r.querySelector('[data-k=n]').value.trim(),v:Math.round((parseVal(r.querySelector('[data-k=v]').value)||0)*100)/100})).filter(x=>x.nome||x.v)}
 function atualizaCliTot(){const l=lerClis();const fv=document.getElementById('fvv');const t=document.getElementById('fclitot');if(!fv)return;
   if(l.length){const s=l.reduce((a,x)=>a+x.v,0);fv.value=s.toFixed(2).replace('.',',');fv.disabled=true;if(t)t.innerHTML=`Total = soma dos clientes: <b>${brl(s)}</b>`}else{fv.disabled=false;if(t)t.textContent='Ex.: Marcenaria → Janete, Daniel… O total vira a soma.'}}
+/* ===== Marcenaria (app La Carpintería) → receita "Marcenaria" do Alex ===== */
+const MARC_URL='https://alexandrerosageo-cmyk.github.io/lacarpinteria/_dados/marcenaria.json';
+function marcFonte(){const c=S.fins.alex&&S.fins.alex.cfg;return c&&(c.fontes||[]).find(f=>norm(f.nome)==='marcenaria')}
+function b64u8(b){const s=atob(b);const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}
+async function marcDecifrar(pl,chave){const k=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(chave.trim()));
+  const key=await crypto.subtle.importKey('raw',k,'AES-GCM',false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(pl.iv)},key,b64u8(pl.ct));return JSON.parse(new TextDecoder().decode(pt))}
+let marcAuto=false;
+async function marcPull(silent){
+  const f=marcFonte();const W=S.fins.alex;const c=W&&W.cfg;
+  if(!f){if(!silent)toast('Crie a receita "Marcenaria" nas finanças do Alex');return}
+  if(!c.marcChave){if(!silent)abrirMarcChave();return}
+  let pl,dado;
+  try{const url=(/github\.io$/.test(location.hostname)?location.origin+'/lacarpinteria/_dados/marcenaria.json':MARC_URL)+'?t='+Date.now();
+    const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);pl=await r.json()}
+  catch(e){if(!silent)toast('A marcenaria ainda não enviou o resultado');return}
+  try{dado=await marcDecifrar(pl,c.marcChave)}catch(e){if(!silent){toast('Chave da marcenaria não confere. Copie de novo no Caixa do app.');abrirMarcChave()}return}
+  const meses=dado.meses||{};let n=0;const ant=S.fin;
+  try{for(const [m,v0] of Object.entries(meses)){if(!/^\d{4}-\d{2}$/.test(m))continue;const v=Math.round((+v0||0)*100)/100;
+      const d0=W.meses[m];const atual=d0&&d0.rec&&d0.rec[f.id]!=null?+d0.rec[f.id]:null;
+      const it=d0&&d0.recItens&&d0.recItens[f.id];
+      if(atual===v&&!(Array.isArray(it)&&it.length))continue;
+      if(atual==null&&v===0&&!(Array.isArray(it)&&it.length))continue;
+      const d=JSON.parse(JSON.stringify(d0||{}));d.rec=d.rec||{};d.rec[f.id]=v;
+      if(d.recItens&&d.recItens[f.id])delete d.recItens[f.id];
+      await S.db.doc(finColW('alex')+'/'+m).set(d);W.meses[m]=d;n++}
+    c.marcEm=dado.em||pl.em||null}
+  catch(e){dbErr(e);return}finally{S.fin=ant}
+  if(n||!silent)toast(n?'Marcenaria atualizada em '+n+(n>1?' meses':' mês'):'Marcenaria já está em dia');
+  if(n)render()}
+function abrirMarcChave(){const c=(S.fins.alex&&S.fins.alex.cfg)||{};const sh=document.getElementById('sheet');
+  sh.innerHTML=`<div class="grab"></div><h3>Puxar da marcenaria<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <p class="hint">No app da marcenaria, abra <b>Caixa → Contas da Casa</b>, toque em <b>Copiar chave</b> e cole aqui. Só precisa fazer isso uma vez.</p>
+  <div class="fld"><label>Chave da marcenaria</label><input class="inp" id="marcch" placeholder="LC-…" autocomplete="off" value="${esc(c.marcChave||'')}"></div>
+  <div class="actions"><button class="btn" data-act="marcchave">Salvar e puxar</button></div>`;
+  document.getElementById('scrim').classList.add('on');sh.classList.add('on')}
+async function salvarMarcChave(){const v=(document.getElementById('marcch').value||'').trim();if(!/^LC-[A-Za-z0-9_-]{10,}$/.test(v)){toast('Chave inválida');return}
+  const W=S.fins.alex;const c={...(W.cfg||{}),marcChave:v};try{await S.db.doc(finCfgW('alex')).set(c);W.cfg=c}catch(e){dbErr(e);return}
+  closeSheet();await marcPull(false);render()}
 function abrirNovoFin(kind){
   const c=fcfg();const lista=kind==='rec'?c.fontes:c.itens;S.fnovoK=kind;
   const sh=document.getElementById('sheet');
@@ -1533,6 +1572,8 @@ document.addEventListener('click',async ev=>{
     case 'fatsave':salvarFaturas();break;
     case 'fdelok':excluirFin(b.dataset.modo);break;
     case 'fnovo':abrirNovoFin(b.dataset.k);break;
+    case 'marcpull':marcPull(false);break;
+    case 'marcchave':salvarMarcChave();break;
     case 'fnovosave':salvarNovoFin();break;
     case 'fnmodo':S.fnModo=b.dataset.m;document.querySelectorAll('[data-act=fnmodo]').forEach(x=>x.classList.toggle('on',x.dataset.m===S.fnModo));S.fnUpd&&S.fnUpd();break;
     case 'fntipo':S.fnTipo=b.dataset.t;{const cb=document.getElementById('fncardbox');if(cb)cb.style.display=S.fnTipo==='Cartão'?'none':''}document.querySelectorAll('[data-act=fntipo]').forEach(x=>x.classList.toggle('on',x.dataset.t===S.fnTipo));break;
