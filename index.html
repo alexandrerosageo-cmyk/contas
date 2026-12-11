@@ -1170,7 +1170,7 @@ function viewFinW(){
    <div class="hint" style="margin-top:10px">${doc.obs?'📝 '+esc(doc.obs)+' · ':''}<a href="#" data-act="fobs" style="color:var(--acc);font-weight:700">${doc.obs?'editar anotação':'+ anotação do mês'}</a></div></div>`;
   // receitas
   h+=`<div class="sec"><h2>Receitas</h2><span>${brl(r.rec)}</span></div><div class="list">`+(c.fontes.length?c.fontes.map(f=>{const v=fRec(m,f);const d=S.fin.meses[m];const prev=!(d&&d.rec&&d.rec[f.id]!=null)&&v>0;
-    return `<button class="it" data-act="fval" data-k="rec" data-id="${esc(f.id)}"><div class="ic">💵</div><div class="x"><b>${esc(f.nome)}</b><small>${recItens(m,f).length?recItens(m,f).map(x=>esc(x.nome||'—')+' '+brl(x.v)).join(' · '):prev?'previsto (padrão)':v?'lançado':'sem valor neste mês'}</small></div><div class="v" style="color:${v?'#1f6b45':'var(--mute)'}">${brl(v)}</div></button>`}).join(''):'<div class="empty">Nenhuma fonte de receita ainda.</div>')+`</div><button class="btn light sm" data-act="fnovo" data-k="rec" style="margin-top:8px">+ Receita</button>${S.fw==='alex'&&marcFonte()?`<button class="btn light sm" data-act="marcpull" style="margin-top:8px;margin-left:6px">⟳ Puxar da marcenaria</button>`:''}`;
+    return `<button class="it" data-act="fval" data-k="rec" data-id="${esc(f.id)}"><div class="ic">💵</div><div class="x"><b>${esc(f.nome)}</b><small>${recItens(m,f).length?recItens(m,f).map(x=>esc(x.nome||'—')+' '+brl(x.v)).join(' · '):prev?'previsto (padrão)':v?'lançado':'sem valor neste mês'}</small></div><div class="v" style="color:${v?'#1f6b45':'var(--mute)'}">${brl(v)}</div></button>`}).join(''):'<div class="empty">Nenhuma fonte de receita ainda.</div>')+`</div><button class="btn light sm" data-act="fnovo" data-k="rec" style="margin-top:8px">+ Receita</button>${S.fw==='alex'&&marcFonte()?`<button class="btn light sm" data-act="marcpull" style="margin-top:8px;margin-left:6px">⟳ Puxar do La Carpintería</button>`:''}`;
   // compromissos
   const itens=c.itens.map(i=>({i,...fComp(m,i)}));const vis=itens.filter(x=>x.v>0);const ocultos=itens.length-vis.length;
   const lista=S.fall?itens:vis;const grupos={};for(const x of lista)(grupos[x.i.tipo||'Diversos']=grupos[x.i.tipo||'Diversos']||[]).push(x);
@@ -1228,7 +1228,7 @@ async function marcPull(silent){
   if(n||!silent)toast(n?'Marcenaria atualizada em '+n+(n>1?' meses':' mês'):'Marcenaria já está em dia');
   if(n)render()}
 function abrirMarcChave(){const c=(S.fins.alex&&S.fins.alex.cfg)||{};const sh=document.getElementById('sheet');
-  sh.innerHTML=`<div class="grab"></div><h3>Puxar da marcenaria<button class="btn light sm" data-act="close">Fechar</button></h3>
+  sh.innerHTML=`<div class="grab"></div><h3>Puxar do La Carpintería<button class="btn light sm" data-act="close">Fechar</button></h3>
   <p class="hint">No app da marcenaria, abra <b>Caixa → Contas da Casa</b>, toque em <b>Copiar chave</b> e cole aqui. Só precisa fazer isso uma vez.</p>
   <div class="fld"><label>Chave da marcenaria</label><input class="inp" id="marcch" placeholder="LC-…" autocomplete="off" value="${esc(c.marcChave||'')}"></div>
   <div class="actions"><button class="btn" data-act="marcchave">Salvar e puxar</button></div>`;
