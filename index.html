@@ -1170,7 +1170,7 @@ function viewFinW(){
    <div class="hint" style="margin-top:10px">${doc.obs?'📝 '+esc(doc.obs)+' · ':''}<a href="#" data-act="fobs" style="color:var(--acc);font-weight:700">${doc.obs?'editar anotação':'+ anotação do mês'}</a></div></div>`;
   // receitas
   h+=`<div class="sec"><h2>Receitas</h2><span>${brl(r.rec)}</span></div><div class="list">`+(c.fontes.length?c.fontes.map(f=>{const v=fRec(m,f);const d=S.fin.meses[m];const prev=!(d&&d.rec&&d.rec[f.id]!=null)&&v>0;
-    return `<button class="it" data-act="fval" data-k="rec" data-id="${esc(f.id)}"><div class="ic">💵</div><div class="x"><b>${esc(f.nome)}</b><small>${recItens(m,f).length?recItens(m,f).map(x=>esc(x.nome||'—')+' '+brl(x.v)).join(' · '):prev?'previsto (padrão)':v?'lançado':'sem valor neste mês'}</small></div><div class="v" style="color:${v?'#1f6b45':'var(--mute)'}">${brl(v)}</div></button>`}).join(''):'<div class="empty">Nenhuma fonte de receita ainda.</div>')+`</div><button class="btn light sm" data-act="fnovo" data-k="rec" style="margin-top:8px">+ Receita</button>${S.fw==='alex'&&marcFonte()?`<button class="btn light sm" data-act="marcpull" style="margin-top:8px;margin-left:6px">⟳ Puxar do La Carpintería</button>`:''}`;
+    return `<button class="it" data-act="fval" data-k="rec" data-id="${esc(f.id)}"><div class="ic">💵</div><div class="x"><b>${esc(f.nome)}</b><small>${recItens(m,f).length?recItens(m,f).map(x=>esc(x.nome||'—')+' '+brl(x.v)).join(' · '):prev?'previsto (padrão)':v?'lançado':'sem valor neste mês'}</small></div><div class="v" style="color:${v?'#1f6b45':'var(--mute)'}">${brl(v)}</div></button>`}).join(''):'<div class="empty">Nenhuma fonte de receita ainda.</div>')+`</div><button class="btn light sm" data-act="fnovo" data-k="rec" style="margin-top:8px">+ Receita</button>${S.fw==='alex'?`<button class="btn light sm" data-act="marcpull" style="margin-top:8px;margin-left:6px">⟳ Puxar do La Carpintería</button>`:''}`;
   // compromissos
   const itens=c.itens.map(i=>({i,...fComp(m,i)}));const vis=itens.filter(x=>x.v>0);const ocultos=itens.length-vis.length;
   const lista=S.fall?itens:vis;const grupos={};for(const x of lista)(grupos[x.i.tipo||'Diversos']=grupos[x.i.tipo||'Diversos']||[]).push(x);
@@ -1199,7 +1199,7 @@ function atualizaCliTot(){const l=lerClis();const fv=document.getElementById('fv
   if(l.length){const s=l.reduce((a,x)=>a+x.v,0);fv.value=s.toFixed(2).replace('.',',');fv.disabled=true;if(t)t.innerHTML=`Total = soma dos clientes: <b>${brl(s)}</b>`}else{fv.disabled=false;if(t)t.textContent='Ex.: Marcenaria → Janete, Daniel… O total vira a soma.'}}
 /* ===== Marcenaria (app La Carpintería) → receita "Marcenaria" do Alex ===== */
 const MARC_URL='https://alexandrerosageo-cmyk.github.io/lacarpinteria/_dados/marcenaria.json';
-function marcFonte(){const c=S.fins.alex&&S.fins.alex.cfg;return c&&(c.fontes||[]).find(f=>norm(f.nome)==='marcenaria')}
+function marcFonte(){const c=S.fins.alex&&S.fins.alex.cfg;return c&&((c.fontes||[]).find(f=>norm(f.nome)==='marcenaria')||(c.fontes||[]).find(f=>norm(f.nome).includes('marcen')))}
 function b64u8(b){const s=atob(b);const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}
 async function marcDecifrar(pl,chave){const k=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(chave.trim()));
   const key=await crypto.subtle.importKey('raw',k,'AES-GCM',false,['decrypt']);
