@@ -310,8 +310,9 @@ function fixasStatus(list,m){
   return fx.map(f=>{const ch=(f.chaves||'').split(',').map(norm).filter(Boolean);
     const hits=list.filter(e=>ch.some(c=>norm(e.l).includes(c)));
     const pago=hits.reduce((s,e)=>s+(+e.v),0);
-    const st=hits.length?'ok':((isPast||(isCur&&hoje.getDate()>f.dia))?'late':'no');
-    return {...f,hits,pago,st}});
+    const marc=!hits.length&&(((S.cfg&&S.cfg.fixasPagas)||{})[m]||[]).includes(f.nome);
+    const st=hits.length||marc?'ok':((isPast||(isCur&&hoje.getDate()>f.dia))?'late':'no');
+    return {...f,hits,pago,st,marc}});
 }
 
 /* ===================== persistência ===================== */
@@ -568,7 +569,8 @@ function viewMes(){
   // fixas
   const fx=fixasStatus(list,S.mes);
   h+=`<div class="sec"><h2>Contas fixas</h2><span>toque para lançar</span></div><div class="fixas">`+
-    fx.map((f,i)=>`<button class="fx ${f.st}" data-act="fixa" data-i="${i}"><div class="n">${emo(f.t)} ${esc(f.nome)}</div><div class="v">${f.st==='ok'?brl(f.pago):'~'+brl(f.v)+' · dia '+f.dia}</div><span class="st">${f.st==='ok'?'Lançada':f.st==='late'?'Atrasada?':'Pendente'}</span></button>`).join('')+`</div>`;
+    fx.map((f,i)=>`<div class="fx ${f.st}" role="button" data-act="fixa" data-i="${i}" style="position:relative;cursor:pointer;padding-right:40px"><div class="n">${emo(f.t)} ${esc(f.nome)}</div><div class="v">${f.marc?'marcada como paga':f.st==='ok'?brl(f.pago):'~'+brl(f.v)+' · dia '+f.dia}</div><span class="st">${f.marc?'Paga ✓':f.st==='ok'?'Lançada':f.st==='late'?'Atrasada?':'Pendente'}</span>
+      <span data-act="fxpaga" data-i="${i}" role="checkbox" aria-checked="${f.st==='ok'}" aria-label="Marcar ${esc(f.nome)} como paga" style="position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;${f.st==='ok'?'background:#1f6b45;color:#fff':'border:2px solid #c9c5bb;color:transparent;background:#fff'}">✓</span></div>`).join('')+`</div>`;
   // categorias
   const pm=porMes(all);const metas=metasDoMes(S.mes,pm);
   const nomesC=[...new Set([...Object.keys(r.cats),...Object.keys(metas).filter(c=>metas[c]>=1)])];
@@ -596,7 +598,7 @@ function viewMes(){
     const cd=+e.cd;
     h+=`<button class="it" data-act="edit" data-id="${esc(e.id)}"><div class="ic">${emo(e.t)}</div>
       <div class="x"><b>${esc(e.l)}${e.parc?`<span class="tag" style="background:#e7f0fb;color:#2a5aa8">${e.parc.i}/${e.parc.n}</span>`:''}${e.src==='nfc'?'<span class="tag">aprox.</span>':''}</b><small><span class="dot" style="background:${cor(e.p)}"></span>${esc(e.p)} pagou · ${catLabel(e)}</small></div>
-      <div class="v">${brl(e.v)}<small style="color:var(--ink2)">${e.t==='Acerto'?'acerto':'Dai '+pct(cd)+' · Alex '+pct(1-cd)}</small></div></button>`;
+      <div class="v">${brl(e.v)}<small style="color:var(--ink2)">${e.t==='Acerto'?'acerto':e.amb?'parte '+(e.p==='Dai'?'da Dai':'do Alex'):'Dai '+pct(cd)+' · Alex '+pct(1-cd)}</small></div></button>`;
   }
   if(open)h+='</div>';
   h+=`<div style="display:flex;gap:8px;margin-top:14px"><button class="btn light sm" data-act="copy" style="flex:1">📋 Copiar mês p/ planilha</button></div>`;
@@ -1059,7 +1061,8 @@ function drawForm(focus){
   </div>
   <div class="fld"><label>Categoria</label><div class="chips scroll">${cats().map(c=>`<button class="chip ${F.t===c.nome?'on':''}" data-act="cat" data-c="${esc(c.nome)}">${c.e} ${esc(c.nome)}</button>`).join('')}</div>
    ${subsDe(F.t).length||F.sub?`<div class="chips" style="margin-top:8px">${[...new Set([...subsDe(F.t),...(F.sub&&!subsDe(F.t).includes(F.sub)?[F.sub]:[])])].map(x=>`<button class="chip ${F.sub===x?'on':''}" data-act="sub" data-s="${esc(x)}" style="padding:6px 11px;font-size:13px">› ${esc(x)}</button>`).join('')}</div><div class="hint">Subcategoria de <b>${esc(F.t)}</b> (opcional). Toque de novo para tirar.</div>`:''}</div>`}
-  <div class="fld"><label>${F.acerto?'Pagou':'Quem pagou'}</label><div class="seg">${['Dai','Alex'].map(p=>`<button class="${F.p===p?'on':''}" data-act="payer" data-p="${p}">${p}</button>`).join('')}</div></div>
+  <div class="fld"><label>${F.acerto?'Pagou':'Quem pagou'}</label><div class="seg" ${!F.acerto&&!F.id?'style="grid-template-columns:1fr 1fr 1fr"':''}>${(!F.acerto&&!F.id?['Dai','Alex','Ambos']:['Dai','Alex']).map(p=>`<button class="${F.p===p?'on':''}" data-act="payer" data-p="${p}">${p}</button>`).join('')}</div></div>
+  ${F.p==='Ambos'&&!F.acerto?`<p class="hint">Cada um paga a sua parte, conforme a divisão abaixo. Entram em Contas dois lançamentos: um pago pela Dai e outro pelo Alex — sem gerar dívida entre vocês.</p>`:''}
   ${F.acerto?`<p class="hint"><b>${F.p}</b> transfere ${brl(v)} para <b>${outro(F.p)}</b>. Isso abate ${brl(v)} do que ${F.p} deve (ou aumenta o crédito de ${F.p}). Não entra nos gastos da casa.</p>`:`
   <div class="fld"><label>Divisão</label><div class="chips">${[[.6,'60/40'],[.5,'50/50'],[1,'Só Dai'],[0,'Só Alex']].map(([x,l])=>`<button class="chip ${Math.abs(cd-x)<.001?'on':''}" data-act="cd" data-x="${x}">${l}</button>`).join('')}</div>
    <div class="splitbar"><i style="width:${cd*100}%;background:var(--dai)"></i><i style="flex:1;background:var(--alex)"></i></div>
@@ -1125,9 +1128,20 @@ async function salvar(){
   if(!(v>0)){toast('Informe o valor.');return}
   if(!F.acerto&&!F.l.trim()){toast('Informe onde foi o gasto.');return}
     const d=F.d||today();
+  if(F.p==='Ambos'&&(F.acerto||F.id))F.p=S.me||'Alex';
+  if(F.p==='Ambos'&&F.parcOn){toast('Na compra parcelada, escolha Dai ou Alex.');return}
   if(F.parcOn&&!F.id&&!F.acerto){const pl=parcPlano();if(!pl){toast('Informe o número de parcelas (2 ou mais).');return}return salvarParcelado(pl)}
   const data={d,mes:d.slice(0,7),v:Math.round(v*100)/100,p:F.p,l:F.acerto?('Acerto '+F.p+' → '+outro(F.p)):F.l.trim(),t:F.acerto?'Acerto':F.t,cd:F.acerto?(F.p==='Alex'?1:0):Math.round(F.cd*1e6)/1e6,src:F.src||'manual',by:S.me||'',at:Date.now()};if(F.sub&&!F.acerto)data.sub=F.sub;
   if(F.pend)data.pid=F.pend._id;
+  if(F.p==='Ambos'){const vD=Math.round(data.v*F.cd*100)/100,vA=Math.round((data.v-vD)*100)/100;const amb='a'+Date.now().toString(36);
+    const partes=[['Dai',vD,1],['Alex',vA,0]].filter(x=>x[1]>0);
+    try{const plano=(!F.pend)?retroPlano().meses:[];const meses=[[d,data.mes]];const dia=+d.slice(8,10);
+      for(const mm of plano){const [yy,mo]=mm.split('-').map(Number);const ult=new Date(yy,mo,0).getDate();meses.push([mm+'-'+String(Math.min(dia,ult)).padStart(2,'0'),mm])}
+      let k=0;for(const [dd,mm] of meses){for(const [pp,vv,cc] of partes){await saveTx(null,{...data,d:dd,mes:mm,p:pp,v:vv,cd:cc,amb,src:k?'retro':data.src,at:Date.now()})}k++}
+      if(F.pend)await delPend(F.pend._id);
+      const m=data.mes;closeSheet();S.mes=m;render();toast(`Salvo ✓ Dai ${brl(vD)} + Alex ${brl(vA)}`+(meses.length>1?` · +${meses.length-1} ${meses.length>2?'meses anteriores':'mês anterior'}`:''));
+    }catch(e){}
+    return}
   try{
     if(F.isHist&&!F.txId){const[,mes,i]=F.id.split(':');data.ref=F.id;await saveTx('o-'+mes+'-'+i,data)}
     else if(F.txId){const old=S.tx.find(t=>t._id===F.txId);if(old&&old.ref)data.ref=old.ref;if(old&&old.parc)data.parc=old.parc;await saveTx(F.txId,data)}
@@ -1483,7 +1497,7 @@ function viewAlu(){
    ${r.tot&&!r.quit?`<button class="btn" data-act="apag" style="width:100%;margin-top:12px;padding:13px">Registrar pagamento</button>`:''}</div>`;
   h+=`<div class="sec"><h2>Composição</h2><span>toque para editar</span></div><div class="list">`+r.itens.map((x,i)=>`<button class="it" data-act="aitem" data-i="${i}"><div class="x"><b>${esc(x.nome)}</b>${r.prev?'<small>previsto</small>':''}</div><div class="v" style="${x.v<0?'color:#1f6b45':''}">${brl(x.v)}</div></button>`).join('')+
     `<button class="it" data-act="aitem" data-i="-1"><div class="x"><b style="color:var(--acc)">+ Adicionar item</b><small>taxa, desconto (valor negativo), consumo…</small></div></button></div>`;
-  h+=`<div class="sec"><h2>Pagamentos</h2><span>vão para Contas</span></div><div class="list">`+(r.pag.length?r.pag.map(p=>`<div class="it"><div class="ic">${p.p==='Dai'?'🟠':'🔵'}</div><div class="x"><b>${esc(p.p)} pagou</b><small>${(p.d||'').split('-').reverse().join('/')} · ${p.tx==='planilha'?'já estava na planilha':'lançado em Contas'}${p.cd!=null?' · Dai '+pct(p.cd):''}</small></div><div class="v">${brl(p.v)}</div><button class="btn bad sm" data-act="apagdel" data-id="${esc(p.id)}" style="margin-left:6px;padding:6px 9px" aria-label="Excluir pagamento">✕</button></div>`).join(''):'<div class="empty">Nenhum pagamento registrado.</div>')+`</div>`;
+  h+=`<div class="sec"><h2>Pagamentos</h2><span>vão para Contas</span></div><div class="list">`+(r.pag.length?r.pag.map(p=>`<div class="it"><div class="ic">${p.p==='Dai'?'🟠':p.p==='Ambos'?'🟠🔵':'🔵'}</div><div class="x"><b>${p.p==='Ambos'?`Dai ${brl(p.vDai||0)} + Alex ${brl(p.vAlex||0)}`:esc(p.p)+' pagou'}</b><small>${(p.d||'').split('-').reverse().join('/')} · ${p.tx==='planilha'?'já estava na planilha':'lançado em Contas'}${p.cd!=null?' · Dai '+pct(p.cd):''}</small></div><div class="v">${brl(p.v)}</div><button class="btn bad sm" data-act="apagdel" data-id="${esc(p.id)}" style="margin-left:6px;padding:6px 9px" aria-label="Excluir pagamento">✕</button></div>`).join(''):'<div class="empty">Nenhum pagamento registrado.</div>')+`</div>`;
   // histórico
   const ult=[];for(let k=0;k<12;k++){const mm=addMes(m,-k);if(!inRange(mm,im.desde,im.ate||addMes(m,0)))continue;ult.push(mm)}
   h+=`<div class="sec"><h2>Últimos meses</h2><span>${esc(im.nome)}</span></div><div class="list">`+ult.map(mm=>{const x=aluResumo(im,mm);const ok=x.quit||(x.tot>0&&x.falta<=0.009);
@@ -1508,11 +1522,11 @@ function abrirAluVenc(){const r=aluResumo(imAtual(),S.amesA);const sh=document.g
   sh.innerHTML=`<div class="grab"></div><h3>Vencimento<button class="btn light sm" data-act="close">Fechar</button></h3><input class="inp" type="date" id="avd" value="${r.venc}"><div class="actions"><button class="btn" data-act="avencsave">Salvar</button></div>`;
   document.getElementById('scrim').classList.add('on');sh.classList.add('on')}
 async function salvarAluVenc(){const v=document.getElementById('avd').value;if(!v)return;try{await setAluDoc(imAtual(),S.amesA,d=>{d.venc=v});closeSheet()}catch(e){dbErr(e)}}
-function abrirAluPag(){const im=imAtual();const r=aluResumo(im,S.amesA);S.apagP=S.me||'Alex';
+function abrirAluPag(){const im=imAtual();const r=aluResumo(im,S.amesA);S.apagP='Ambos';
   const sh=document.getElementById('sheet');
   sh.innerHTML=`<div class="grab"></div><h3>Pagamento · ${esc(im.nome)}<button class="btn light sm" data-act="close">Fechar</button></h3><p class="hint">${mesLabel(S.amesA)} · total ${brl(r.tot)} · falta ${brl(r.falta)}</p>
   <div class="amt"><span>R$</span><input id="apv" inputmode="decimal" value="${r.falta.toFixed(2).replace('.',',')}"></div>
-  <div class="fld"><label>Quem pagou</label><div class="seg">${['Dai','Alex'].map(p=>`<button class="${S.apagP===p?'on':''}" data-act="apagp" data-p="${p}">${p}</button>`).join('')}</div></div>
+  <div class="fld"><label>Quem pagou</label><div class="seg" style="grid-template-columns:1fr 1fr 1fr">${['Dai','Alex','Ambos'].map(p=>`<button class="${S.apagP===p?'on':''}" data-act="apagp" data-p="${p}">${p}</button>`).join('')}</div><div class="hint" id="apamb">${S.apagP==='Ambos'?'Cada um paga a sua parte, conforme a divisão abaixo.':''}</div></div>
   <div class="fld"><label>Data</label><input class="inp" type="date" id="apd" value="${today()}"></div>
   <div class="fld"><label>Divisão em Contas</label><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
    <label class="hint" style="margin:0;min-width:0">% Dai<input class="inp" id="apc" inputmode="decimal" value="${fmtPct(im.cd??.6)}" style="min-width:0"></label>
@@ -1534,14 +1548,21 @@ async function salvarAluPag(){
   const d=document.getElementById('apd').value||today();const cd=Math.round(Math.min(1,Math.max(0,S.apCd??.6))*1e6)/1e6;const lancar=document.getElementById('apx').checked;
   const pid='p'+Date.now();let tx=null;
   try{
-    if(lancar){const ref=await S.db.collection('tx').add({d,mes:d.slice(0,7),v:Math.round(v*100)/100,p:S.apagP,l:`Aluguel ${im.nome} (${MESES[+m.slice(5)-1].slice(0,3)}/${m.slice(2,4)})`,t:cats().some(c=>c.nome==='Moradia')?'Moradia':cats()[0].nome,cd,src:'aluguel',alu:im.id+'_'+m,pid:pid,by:S.me||'',at:Date.now()});tx=ref.id}
-    await setAluDoc(im,m,doc=>{doc.pag=doc.pag||[];doc.pag.push({id:pid,p:S.apagP,v:Math.round(v*100)/100,d,cd,tx:tx||''})});
+    const base={d,mes:d.slice(0,7),l:`Aluguel ${im.nome} (${MESES[+m.slice(5)-1].slice(0,3)}/${m.slice(2,4)})`,t:cats().some(c=>c.nome==='Moradia')?'Moradia':cats()[0].nome,src:'aluguel',alu:im.id+'_'+m,pid:pid,by:S.me||''};
+    const vt=Math.round(v*100)/100;let tx2=null;
+    if(S.apagP==='Ambos'){const vD=Math.round(vt*cd*100)/100,vA=Math.round((vt-vD)*100)/100;
+      if(lancar){if(vD>0){const r1=await S.db.collection('tx').add({...base,v:vD,p:'Dai',cd:1,amb:pid,at:Date.now()});tx=r1.id}
+        if(vA>0){const r2=await S.db.collection('tx').add({...base,v:vA,p:'Alex',cd:0,amb:pid,at:Date.now()});tx2=r2.id}}
+      await setAluDoc(im,m,doc=>{doc.pag=doc.pag||[];doc.pag.push({id:pid,p:'Ambos',v:vt,vDai:vD,vAlex:vA,d,cd,tx:tx||'',tx2:tx2||''})});
+    }else{
+    if(lancar){const ref=await S.db.collection('tx').add({...base,v:vt,p:S.apagP,cd,at:Date.now()});tx=ref.id}
+    await setAluDoc(im,m,doc=>{doc.pag=doc.pag||[];doc.pag.push({id:pid,p:S.apagP,v:vt,d,cd,tx:tx||''})});}
     closeSheet();toast(lancar?'Pagamento registrado e lançado em Contas ✓':'Pagamento registrado ✓');
   }catch(e){dbErr(e)}
 }
 async function excluirAluPag(id){const im=imAtual();const r=aluResumo(im,S.amesA);const p=r.pag.find(x=>x.id===id);if(!p)return;
   const b=document.querySelector(`[data-act=apagdel][data-id="${id}"]`);if(b&&!b.dataset.c){b.dataset.c=1;b.textContent='Excluir?';return}
-  try{if(p.tx&&p.tx!=='planilha'){await S.db.collection('tx').doc(p.tx).delete()}
+  try{if(p.tx&&p.tx!=='planilha'){await S.db.collection('tx').doc(p.tx).delete()}if(p.tx2){await S.db.collection('tx').doc(p.tx2).delete()}
     await setAluDoc(im,S.amesA,d=>{d.pag=(d.pag||[]).filter(x=>x.id!==id)});toast(p.tx&&p.tx!=='planilha'?'Pagamento excluído (e removido de Contas)':'Pagamento excluído')}catch(e){dbErr(e)}}
 function viewAluCfg(){
   const l=S.aluDraft||JSON.parse(JSON.stringify(acfg().imoveis));
@@ -1591,9 +1612,13 @@ document.addEventListener('click',async ev=>{
     case 'virarAcerto':{const v=F.v,d=F.d;openForm({acerto:true,v,focus:false});F.d=d;F.p=S.me||'Dai';drawForm(false);break}
     case 'acerto':{const r=resumo(doMes(all(),S.mes));const quem=r.saldoDai>0?'Alex':'Dai';
       openForm({acerto:true,v:Math.abs(r.saldoDai).toFixed(2).replace('.',','),focus:false});F.p=quem;F.d=S.mes===ym(new Date())?today():S.mes+'-28';drawForm(false);break}
+    case 'fxpaga':{const list=doMes(all(),S.mes);const f=fixasStatus(list,S.mes)[+b.dataset.i];if(!f)break;
+      if(f.hits.length){toast('Já está lançada em Contas — para desfazer, exclua o lançamento.');break}
+      const fp={...((S.cfg&&S.cfg.fixasPagas)||{})};const l=new Set(fp[S.mes]||[]);if(l.has(f.nome))l.delete(f.nome);else l.add(f.nome);
+      if(l.size)fp[S.mes]=[...l];else delete fp[S.mes];await saveCfg({...(S.cfg||{}),fixasPagas:fp});render();toast(l.has(f.nome)?f.nome+' marcada como paga ✓':'Marcação removida');break}
     case 'fixa':{const list=doMes(all(),S.mes);const f=fixasStatus(list,S.mes)[+b.dataset.i];
       if(f.st==='ok'&&f.hits.length===1){openForm({edit:f.hits[0]});break}
-      openForm({l:f.nome,t:f.t,cd:f.cd,v:String(f.v).replace('.',','),focus:false});F.d=S.mes===ym(new Date())?today():S.mes+'-'+String(Math.min(f.dia,28)).padStart(2,'0');drawForm(false);break}
+      openForm({l:f.nome,t:f.t,cd:f.cd,v:String(f.v).replace('.',','),focus:false});if(/aluguel/.test(norm(f.nome)))F.p='Ambos';F.d=S.mes===ym(new Date())?today():S.mes+'-'+String(Math.min(f.dia,28)).padStart(2,'0');drawForm(false);break}
     case 'bar':document.getElementById('tip').innerHTML=`<b>${esc(b.dataset.l)}</b>: ${brl(+b.dataset.v)}`;break;
     case 'amode':S.tab='analise';S.amode=b.dataset.m;S.acat=null;if(S.amode==='ano')S.ano=S.mes.slice(0,4);render();break;
     case 'per':{const k=b.dataset.k;const P=S.per||{};const a=P.ano||ym(new Date()).slice(0,4);
@@ -1655,7 +1680,7 @@ document.addEventListener('click',async ev=>{
     case 'aitemdel':salvarAluItem(true);break;
     case 'apag':abrirAluPag();break;
     case 'apagsave':salvarAluPag();break;
-    case 'apagp':S.apagP=b.dataset.p;document.querySelectorAll('[data-act=apagp]').forEach(x=>x.classList.toggle('on',x.dataset.p===S.apagP));break;
+    case 'apagp':S.apagP=b.dataset.p;document.querySelectorAll('[data-act=apagp]').forEach(x=>x.classList.toggle('on',x.dataset.p===S.apagP));{const h=document.getElementById('apamb');if(h)h.textContent=S.apagP==='Ambos'?'Cada um paga a sua parte, conforme a divisão abaixo.':''}break;
     case 'apagdel':excluirAluPag(b.dataset.id);break;
     case 'aconf':confirmarAluMes();break;
     case 'avenc':abrirAluVenc();break;
