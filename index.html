@@ -586,7 +586,8 @@ function viewMes(){
       <div class="bar" style="position:relative;overflow:visible"><i style="width:${(v/mx*100).toFixed(1)}%;background:${cor}"></i>${m>0?`<b style="position:absolute;top:-3px;left:calc(${(m/mx*100).toFixed(1)}% - 1px);width:2px;height:12px;background:#1d1f1c;border-radius:1px"></b>`:''}</div></div>
       <div class="vv">${brl0(v)}<small style="display:block;font-size:11px;color:var(--mute);font-weight:600;text-align:right">${m>0?'meta '+brl0(m):''}</small></div></div>`}).join('')+`</div>`}
   // lançamentos
-  h+=`<div class="sec"><h2>Lançamentos</h2><span>${list.length} itens</span></div>
+  const nPF=penteFino(list).length;
+  h+=`<div class="sec"><h2>Lançamentos</h2><span>${list.length} itens · <a href="#" data-act="pente" style="color:${nPF?'var(--bad)':'var(--acc)'};font-weight:800;text-decoration:none">🔍 Pente fino${nPF?` (${nPF})`:''}</a></span></div>
   <div style="position:relative;margin-bottom:6px"><input class="inp" id="bq" placeholder="🔎 Buscar despesa por nome ou categoria (todo o período)" autocomplete="off" value="${esc(S.bq||'')}"><div id="bsug"></div></div>`;
   if(!list.length)h+=`<div class="list"><div class="empty">Nada lançado em ${mesLabel(S.mes)} ainda.<br>Toque no + para começar.</div></div>`;
   let lastD=null,open=false;
@@ -601,6 +602,63 @@ function viewMes(){
   h+=`<div style="display:flex;gap:8px;margin-top:14px"><button class="btn light sm" data-act="copy" style="flex:1">📋 Copiar mês p/ planilha</button></div>`;
   return h;
 }
+/* ===================== pente fino (duplicados) ===================== */
+function pfKey(ids){return ids.slice().sort().join('|')}
+function penteFino(list){
+  const ok=new Set((S.cfg&&S.cfg.penteOk)||[]);
+  const L=list.filter(e=>e.t!=='Acerto'&&(+e.v||0)>0);
+  const dias=(a,b)=>Math.abs((new Date(a)-new Date(b))/864e5);
+  const tok=e=>{const n=norm(e.l||'');return n.split(' ').filter(w=>w.length>=3)};
+  const par=[];
+  for(let i=0;i<L.length;i++)for(let j=i+1;j<L.length;j++){const a=L[i],b=L[j];
+    if(Math.abs((+a.v)-(+b.v))>0.009)continue;
+    if(a.parc&&b.parc&&a.parc.g&&a.parc.g===b.parc.g)continue;
+    if(ok.has(pfKey([a.id,b.id])))continue;
+    const na=norm(a.l||''),nb=norm(b.l||'');const ta=tok(a),tb=tok(b);
+    const mesmoNome=na&&na===nb;const parecido=mesmoNome||(ta.length&&tb.length&&ta.some(w=>tb.includes(w)));
+    const d=dias(a.d,b.d);let motivo=null,forte=false;
+    if(mesmoNome&&d<=3){motivo='mesmo valor e mesmo lugar'+(d===0?' no mesmo dia':` com ${Math.round(d)} dia${Math.round(d)>1?'s':''} de diferença`);forte=true}
+    else if(parecido&&d<=3){motivo='mesmo valor e nome parecido, datas próximas';forte=true}
+    else if(mesmoNome){motivo='mesmo valor e mesmo lugar no mês'}
+    else if(d<=1&&(a.src==='nfc')!==(b.src==='nfc')){motivo='mesmo valor em datas próximas (uma captura do Apple Pay e um lançamento manual)'}
+    else if(d<=1&&a.t===b.t){motivo='mesmo valor e mesma categoria em datas próximas'}
+    if(motivo)par.push({a,b,motivo,forte});
+  }
+  // agrupa pares que se encadeiam
+  const grp=[];const onde={};
+  for(const x of par){let g=onde[x.a.id]||onde[x.b.id];
+    if(!g){g={itens:[],motivos:new Set(),forte:false};grp.push(g)}
+    for(const e of [x.a,x.b])if(!onde[e.id]){onde[e.id]=g;g.itens.push(e)}
+    g.motivos.add(x.motivo);if(x.forte&&!g.mf)g.mf=x.motivo;g.forte=g.forte||x.forte}
+  for(const g of grp)g.itens.sort((a,b)=>a.d.localeCompare(b.d)||(a.at||0)-(b.at||0));
+  return grp.sort((a,b)=>(b.forte-a.forte)||b.itens[0].v-a.itens[0].v);
+}
+function abrirPente(){
+  const list=doMes(entries(),S.mes);const G=penteFino(list);S.pfG=G;
+  const sh=document.getElementById('sheet');
+  sh.innerHTML=`<div class="grab"></div><h3>🔍 Pente fino · ${mesLabel(S.mes)}<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <p class="hint">${G.length?`${G.length} grupo${G.length>1?'s':''} de lançamentos possivelmente duplicados. Excluam o que estiver repetido ou toquem em <b>Manter</b> se estiver certo — o que for mantido não aparece mais aqui.`:`Nenhum lançamento com cara de duplicado em ${mesLabel(S.mes)} ✓`}</p>`+
+  G.map((g,gi)=>`<div class="card" style="padding:12px;margin-bottom:10px;${g.forte?'border:1.5px solid var(--bad)':''}">
+    <div style="font-size:12px;font-weight:800;color:${g.forte?'var(--bad)':'var(--warn)'};margin-bottom:6px">${g.forte?'Provável duplicado':'Vale conferir'} · ${esc(g.mf||[...g.motivos][0])}</div>
+    ${g.itens.map(e=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line,#eee)">
+      <div style="font-size:20px">${emo(e.t)}</div>
+      <div style="flex:1;min-width:0"><b style="font-size:14px">${esc(e.l)}</b>${e.src==='nfc'?'<span class="tag">aprox.</span>':''}${e.src==='aluguel'?'<span class="tag">aluguel</span>':''}${e.parc?`<span class="tag">${e.parc.i}/${e.parc.n}</span>`:''}
+        <div style="font-size:12px;color:var(--ink2)">${dLabel(e.d)} · ${esc(e.p)} pagou · ${catLabel(e)}</div></div>
+      <div style="text-align:right"><b style="font-size:14px">${brl(e.v)}</b><br><button class="btn bad sm" data-act="pfdel" data-id="${esc(e.id)}" style="margin-top:4px;padding:5px 10px">Excluir</button></div></div>`).join('')}
+    <button class="btn light sm" data-act="pfok" data-g="${gi}" style="width:100%;margin-top:6px">✓ Manter todos (não é duplicado)</button></div>`).join('');
+  document.getElementById('scrim').classList.add('on');sh.classList.add('on')}
+async function penteExcluir(id,b){
+  if(!b.dataset.c){b.dataset.c=1;b.textContent='Confirmar';return}
+  try{
+    if(id.startsWith('h:')){const[,mes,i]=id.split(':');await saveTx('o-'+mes+'-'+i,{ref:id,del:true,mes,d:mes+'-01',at:Date.now()})}
+    else{const old=S.tx.find(t=>t._id===id);if(old&&old.ref)await saveTx(id,{ref:old.ref,del:true,mes:old.mes,d:old.d,at:Date.now()});else await delTx(id)}
+    toast('Excluído');_entCache=null;setTimeout(abrirPente,150);
+  }catch(e){}
+}
+async function penteManter(gi){const g=S.pfG&&S.pfG[gi];if(!g)return;
+  const ids=g.itens.map(e=>e.id);const ks=[];for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++)ks.push(pfKey([ids[i],ids[j]]));
+  const cfg={...S.cfg,penteOk:[...new Set([...((S.cfg&&S.cfg.penteOk)||[]),...ks])]};S.cfg=cfg;
+  await saveCfg(cfg);toast('Mantidos ✓');setTimeout(abrirPente,150)}
 function segAn(){const m=S.tab==='acertos'?'ac':(S.amode||'mes');return S.tab==='acertos'?'':`<div class="seg" style="margin-bottom:12px;grid-template-columns:1fr 1fr 1fr">${[['mes','Mês'],['ano','Ano'],['per','Período']].map(([k,t])=>`<button class="${m===k?'on':''}" ${k==='ac'?'data-act="goacertos"':`data-act="amode" data-m="${k}"`} style="padding:10px 4px">${t}</button>`).join('')}</div>`}
 function mesesEntre(de,ate){const out=[];if(!de||!ate)return out;if(de>ate)[de,ate]=[ate,de];let m=de,k=0;while(m<=ate&&k++<120){out.push(m);m=addMes(m,1)}return out}
 function periodoAtual(){
@@ -1618,6 +1676,9 @@ document.addEventListener('click',async ev=>{
     case 'lugsave':salvarLugar();break;
     case 'catcancel':S.catDraft=null;render();break;
     case 'copy':copyMes();break;
+    case 'pente':abrirPente();break;
+    case 'pfdel':penteExcluir(b.dataset.id,b);break;
+    case 'pfok':penteManter(+b.dataset.g);break;
     case 'logout':logout();break;
     case 'bkxlsx':baixarExcel();break;
     case 'bkjson':baixarJSON();break;
