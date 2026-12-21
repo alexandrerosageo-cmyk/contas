@@ -1194,6 +1194,27 @@ function fComp(m,i){const r=fCompRaw(m,i);if(i.tipo!=='Cartão')return r;const v
 function fCompRaw(m,i){const d=S.fin.meses[m];const c=d&&d.comp&&d.comp[i.id];if(c&&c.v!=null)return {v:+c.v,ok:!!c.ok,prev:false};return {v:(+i.padrao&&inRange(m,i.de,i.ate))?+i.padrao:0,ok:false,prev:true}}
 function finMes(m){const c=fcfg();let rec=0,comp=0,pago=0;for(const f of c.fontes)rec+=fRec(m,f);for(const i of c.itens){const x=fComp(m,i);comp+=x.v;if(x.ok)pago+=x.v}return{rec,comp,pago,aberto:comp-pago}}
 function finSaldos(ate){const c=fcfg();const ac=c.acumula!==false;const out={};let s=+c.saldoInicial||0;let m=c.inicio||ym(new Date());let k=0;while(m<=ate&&k++<360){const r=finMes(m);const ini=ac?s:0;s=ini+r.rec-r.comp;out[m]={ini,fim:s,...r,ac};m=addMes(m,1)}return out}
+function finDividas(m){const c=fcfg();const H=finHorizonte();const hoje=ym(new Date());const out=[];
+  let ini=c.inicio||hoje;for(const k of Object.keys(S.fin.meses))if(k<ini)ini=k;
+  for(const i of c.itens){const card=i.tipo==='Cartão';let m2=card?m:ini;let rest=0,n=0,ult=null,pagas=0,atras=0,tot=0;
+    while(m2<=H){const x=fComp(m2,i);if(x.v>0){tot++;if(x.ok)pagas++;else{rest+=x.v;n++;ult=m2;if(m2<hoje)atras++}}m2=addMes(m2,1)}
+    if(rest>0)out.push({i,rest,n,ult,pagas,atras,tot,card})}
+  return out}
+function divLinha(x,w){return `<button data-act="fdiv" data-id="${esc(x.i.id)}"${w?` data-w="${w}"`:''} style="all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #f2f0ea"><div><b>${w?`<span class="dot" style="background:${cor(FIN_NOME[w])}"></span>`:(FIN_EMO[x.i.tipo]||'•')+' '}${esc(x.i.nome)}</b><br><small style="color:var(--ink2)">${w?FIN_NOME[w]+' · ':''}${x.n} ${x.n>1?'parcelas':'parcela'} em aberto${x.card?'':` · ${x.pagas} paga${x.pagas===1?'':'s'} de ${x.tot}`} · até ${mesLabel(x.ult)}${x.atras?` · <b style="color:var(--bad)">${x.atras} atrasada${x.atras>1?'s':''}</b>`:''}</small></div><b style="white-space:nowrap">${brl(x.rest)} ›</b></button>`}
+function abrirDiv(id,w){S.fdivW=w||S.fdivW||S.fw;setW(S.fdivW);const it=fcfg().itens.find(x=>x.id===id);if(!it)return;S.fdivId=id;
+  const H=finHorizonte();const hoje=ym(new Date());let ini=fcfg().inicio||hoje;for(const k of Object.keys(S.fin.meses))if(k<ini)ini=k;
+  const ms=[];let m2=it.tipo==='Cartão'?(S.fmes||hoje):ini;while(m2<=H){const x=fComp(m2,it);if(x.v>0)ms.push([m2,x]);m2=addMes(m2,1)}
+  const ab=ms.filter(([,x])=>!x.ok);const rest=ab.reduce((a,[,x])=>a+x.v,0);
+  const sh=document.getElementById('sheet');
+  sh.innerHTML=`<div class="grab"></div><h3>${FIN_EMO[it.tipo]||''} ${esc(it.nome)}<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <p class="hint">${ms.length-ab.length} paga${ms.length-ab.length===1?'':'s'} · <b>${ab.length} em aberto</b> · falta <b>${brl(rest)}</b>. Toque no círculo para marcar cada parcela como paga (pode marcar adiantadas).</p>
+  <div class="list">${ms.map(([mm,x])=>`<div class="it" style="${mm<hoje&&!x.ok?'background:#fdf1ef':''}"><div class="x"><b style="text-transform:capitalize;${x.ok?'text-decoration:line-through;color:var(--ink2)':''}">${mesLabel(mm)}</b><small>${x.ok?'paga':mm<hoje?'atrasada':mm===hoje?'este mês':'a pagar'}</small></div><div class="v">${brl(x.v)}</div>
+   <button data-act="fdivok" data-m="${mm}" aria-label="Marcar ${mesLabel(mm)} como paga" style="margin-left:8px;width:32px;height:32px;border-radius:50%;border:2px solid ${x.ok?'#1f6b45':'#d6d3cb'};background:${x.ok?'#1f6b45':'#fff'};color:#fff;font-weight:800">${x.ok?'✓':''}</button></div>`).join('')}</div>`;
+  document.getElementById('scrim').classList.add('on');sh.classList.add('on')}
+async function divToggle(m){const id=S.fdivId;const W=S.fdivW;setW(W);const it=fcfg().itens.find(x=>x.id===id);if(!it)return;const x=fCompRaw(m,it);if(!x.v)return;
+  const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));d.comp=d.comp||{};d.comp[id]={v:x.v,ok:!x.ok};S.fin.meses[m]=d;
+  const sc=document.querySelector('#sheet .list');const top=sc?document.getElementById('sheet').scrollTop:0;render();abrirDiv(id);document.getElementById('sheet').scrollTop=top;
+  try{await S.db.doc(finColW(W)+'/'+m).set(d)}catch(e){dbErr(e)}}
 function finHorizonte(){let h=addMes(ym(new Date()),36);for(const k of Object.keys(S.fin.meses))if(k>h)h=k;for(const i of fcfg().itens)if(i.ate&&i.ate>h)h=i.ate;return h}
 function finChips(){const w=S.fw;return `<div class="seg" style="margin-bottom:12px;grid-template-columns:1fr 1fr 1fr">${[['dai','Dai'],['alex','Alex'],['all','Juntos']].map(([k,t])=>`<button class="${w===k?'on':''}" data-act="fw" data-w="${k}">${t}</button>`).join('')}</div>`}
 function viewFin(){
@@ -1207,14 +1228,13 @@ function viewFinAll(){
   for(const w of FIN_WS){setW(w);if(!S.fin.cfg&&!Object.keys(S.fin.meses).length){por[w]=null;continue}
     const H=finHorizonte();const sal=finSaldos(H>addMes(m,12)?H:addMes(m,12));const r=sal[m]||{ini:0,fim:0,ac:fcfg().acumula!==false,...finMes(m)};por[w]=r;
     fim+=r.fim;rec+=r.rec;comp+=r.comp;pago+=r.pago;for(let k=0;k<12;k++){const x=sal[addMes(m,k)];proj[k]+=x?x.fim:0}
-    const meses=[];let m2=m;while(m2<=H){meses.push(m2);m2=addMes(m2,1)}
-    for(const i of fcfg().itens){let rest=0,n=0,ult=null;for(const mm of meses){const x=fComp(mm,i);if(x.v>0&&!x.ok){rest+=x.v;n++;ult=mm}}if(rest>0)fut.push({w,i,rest,n,ult})}}
+    for(const x of finDividas(m))fut.push({...x,w})}
   setW(S.fw==='all'?'dai':S.fw);
   h+=`<div class="card hero"><div class="lbl">Dai + Alex · ${Object.values(por).some(r=>r&&!r.ac)?'resultado':'saldo'} ao fim do mês</div><div class="big" style="color:${fim<0?'var(--bad)':'inherit'}">${brl(fim)}</div>
    <div class="split">${FIN_WS.map(w=>{const r=por[w];return `<button class="who" data-act="fw" data-w="${w}" style="text-align:left;font:inherit"><div class="n"><i style="background:${cor(FIN_NOME[w])}"></i>${FIN_NOME[w]}</div>${r?`<div class="row"><span>${r.ac?'Saldo':'Resultado'}</span><span style="color:${r.fim<0?'var(--bad)':'inherit'}">${brl(r.fim)}</span></div><div class="row"><span>Receitas</span><span>${brl(r.rec)}</span></div><div class="row"><span>Compr.</span><span>${brl(r.comp)}</span></div>`:'<div class="row"><span>sem dados</span><span></span></div>'}</button>`}).join('')}</div>
    <div class="who" style="margin-top:10px;background:#faf9f6"><div class="row"><span>Receitas juntas</span><span style="color:#1f6b45">${brl(rec)}</span></div><div class="row"><span>Compromissos juntos</span><span style="color:var(--bad)">${brl(comp)}</span></div><div class="row"><span>Já pago</span><span>${brl(pago)}</span></div><div class="row"><span>Em aberto</span><span>${brl(comp-pago)}</span></div></div></div>`;
   fut.sort((a,b)=>b.rest-a.rest);const tot=fut.reduce((a,x)=>a+x.rest,0);const totW=w=>fut.filter(x=>x.w===w).reduce((a,x)=>a+x.rest,0);
-  h+=`<div class="sec"><h2>Dívidas e parcelas a pagar</h2><span>${brl(tot)}</span></div><div class="card"><div class="hint" style="margin-bottom:6px">Dai: <b>${brl(totW('dai'))}</b> · Alex: <b>${brl(totW('alex'))}</b></div>`+(fut.length?fut.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #f2f0ea"><div><b><span class="dot" style="background:${cor(FIN_NOME[x.w])}"></span>${esc(x.i.nome)}</b><br><small style="color:var(--ink2)">${FIN_NOME[x.w]} · ${x.n} ${x.n>1?'parcelas':'parcela'} · até ${mesLabel(x.ult)}</small></div><b style="white-space:nowrap">${brl(x.rest)}</b></div>`).join(''):'<div class="empty">Nenhuma dívida futura.</div>')+`</div>`;
+  h+=`<div class="sec"><h2>Dívidas e parcelas a pagar</h2><span>${brl(tot)}</span></div><div class="card"><div class="hint" style="margin-bottom:6px">Dai: <b>${brl(totW('dai'))}</b> · Alex: <b>${brl(totW('alex'))}</b></div>`+(fut.length?fut.map(x=>divLinha(x,x.w)).join(''):'<div class="empty">Nenhuma dívida futura.</div>')+`</div>`;
   const pm=[];for(let k=0;k<12;k++)pm.push(addMes(m,k));
   h+=projChart(pm,proj,'Dai + Alex · próximos 12 meses');
   return h;
@@ -1257,10 +1277,9 @@ function viewFinW(){
   h+=`<button class="btn sm" data-act="fnovo" data-k="comp" style="margin-top:10px;margin-right:6px">+ Compromisso (à vista ou parcelado)</button>`;
   if(ocultos)h+=`<button class="btn light sm" data-act="fall" style="margin-top:8px">${S.fall?'Esconder itens sem valor':'Mostrar todos ('+ocultos+' sem valor neste mês)'}</button>`;
   // empréstimos e dívidas
-  const fut=[];let m2=m;const meses=[];while(m2<=H){meses.push(m2);m2=addMes(m2,1)}
-  for(const i of c.itens){let rest=0,n=0,ult=null;for(const mm of meses){const x=fComp(mm,i);if(x.v>0&&!x.ok){rest+=x.v;n++;ult=mm}}if(rest>0)fut.push({i,rest,n,ult})}
+  const fut=finDividas(m);
   fut.sort((a,b)=>b.rest-a.rest);const totFut=fut.reduce((a,x)=>a+x.rest,0);
-  h+=`<div class="sec"><h2>Dívidas e parcelas a pagar</h2><span>a partir deste mês</span></div><div class="card">`+(fut.length?`<div class="hint" style="margin-bottom:6px">Total ainda a pagar: <b>${brl(totFut)}</b></div>`+fut.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #f2f0ea"><div><b>${FIN_EMO[x.i.tipo]||'•'} ${esc(x.i.nome)}</b><br><small style="color:var(--ink2)">${x.n} ${x.n>1?'parcelas':'parcela'} · termina em ${mesLabel(x.ult)}</small></div><b style="white-space:nowrap">${brl(x.rest)}</b></div>`).join(''):'<div class="empty">Nenhuma dívida futura lançada.</div>')+`</div>`;
+  h+=`<div class="sec"><h2>Dívidas e parcelas a pagar</h2><span>toque para ver as parcelas</span></div><div class="card">`+(fut.length?`<div class="hint" style="margin-bottom:6px">Total ainda a pagar: <b>${brl(totFut)}</b></div>`+fut.map(x=>divLinha(x)).join(''):'<div class="empty">Nenhuma dívida futura lançada.</div>')+`</div>`;
   const pm=[];for(let k=0;k<12;k++)pm.push(addMes(m,k));h+=projChart(pm,pm.map(x=>sal[x]?sal[x].fim:0),c.acumula===false?'resultado de cada mês':'saldo');
   h+=`<button class="btn light" data-act="fcfg" style="width:100%;margin-top:12px">⚙️ Configurar receitas e compromissos</button>`;
   return h;
@@ -1663,6 +1682,8 @@ document.addEventListener('click',async ev=>{
     case 'fcliadd':{document.getElementById('fclis').insertAdjacentHTML('beforeend',cliRow('',''));const l=document.querySelectorAll('.fcli [data-k=n]');l[l.length-1].focus();break}
     case 'fclidel':{b.closest('.fcli').remove();atualizaCliTot();break}
     case 'fok':toggleFinOk(b.dataset.id);break;
+    case 'fdiv':abrirDiv(b.dataset.id,b.dataset.w||S.fw);break;
+    case 'fdivok':divToggle(b.dataset.m);break;
     case 'fobs':abrirFinObs();break;
     case 'fobssave':salvarFinObs();break;
     case 'fall':S.fall=!S.fall;render();break;
