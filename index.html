@@ -1197,10 +1197,10 @@ function finSaldos(ate){const c=fcfg();const ac=c.acumula!==false;const out={};l
 function finDividas(m){const c=fcfg();const H=finHorizonte();const hoje=ym(new Date());const out=[];
   let ini=c.inicio||hoje;for(const k of Object.keys(S.fin.meses))if(k<ini)ini=k;
   for(const i of c.itens){const card=i.tipo==='Cartão';let m2=card?m:ini;let rest=0,n=0,ult=null,pagas=0,atras=0,tot=0;
-    while(m2<=H){const x=fComp(m2,i);if(x.v>0){tot++;if(x.ok)pagas++;else{rest+=x.v;n++;ult=m2;if(m2<hoje)atras++}}m2=addMes(m2,1)}
+    while(m2<=H){const x=fComp(m2,i);if(x.v>0){tot++;if(x.ok)pagas++;else if(m2>=m||m2<hoje){rest+=x.v;n++;ult=m2;if(m2<hoje&&m2<m)atras++}}m2=addMes(m2,1)}
     if(rest>0)out.push({i,rest,n,ult,pagas,atras,tot,card})}
   return out}
-function divLinha(x,w){return `<button data-act="fdiv" data-id="${esc(x.i.id)}"${w?` data-w="${w}"`:''} style="all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #f2f0ea"><div><b>${w?`<span class="dot" style="background:${cor(FIN_NOME[w])}"></span>`:(FIN_EMO[x.i.tipo]||'•')+' '}${esc(x.i.nome)}</b><br><small style="color:var(--ink2)">${w?FIN_NOME[w]+' · ':''}${x.n} ${x.n>1?'parcelas':'parcela'} em aberto${x.card?'':` · ${x.pagas} paga${x.pagas===1?'':'s'} de ${x.tot}`} · até ${mesLabel(x.ult)}${x.atras?` · <b style="color:var(--bad)">${x.atras} atrasada${x.atras>1?'s':''}</b>`:''}</small></div><b style="white-space:nowrap">${brl(x.rest)} ›</b></button>`}
+function divLinha(x,w){return `<button data-act="fdiv" data-id="${esc(x.i.id)}"${w?` data-w="${w}"`:''} style="all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #f2f0ea"><div><b>${w?`<span class="dot" style="background:${cor(FIN_NOME[w])}"></span>`:(FIN_EMO[x.i.tipo]||'•')+' '}${esc(x.i.nome)}</b><br><small style="color:var(--ink2)">${w?FIN_NOME[w]+' · ':''}${x.n} ${x.n>1?'parcelas':'parcela'} em aberto${x.card?'':` · ${x.tot-x.n} de ${x.tot} já ${S.fmes&&S.fmes>ym(new Date())?'quitadas até lá':'pagas'}`} · até ${mesLabel(x.ult)}${x.atras?` · <b style="color:var(--bad)">${x.atras} atrasada${x.atras>1?'s':''}</b>`:''}</small></div><b style="white-space:nowrap">${brl(x.rest)} ›</b></button>`}
 function abrirDiv(id,w){S.fdivW=w||S.fdivW||S.fw;setW(S.fdivW);const it=fcfg().itens.find(x=>x.id===id);if(!it)return;S.fdivId=id;
   const H=finHorizonte();const hoje=ym(new Date());let ini=fcfg().inicio||hoje;for(const k of Object.keys(S.fin.meses))if(k<ini)ini=k;
   const ms=[];let m2=it.tipo==='Cartão'?(S.fmes||hoje):ini;while(m2<=H){const x=fComp(m2,it);if(x.v>0)ms.push([m2,x]);m2=addMes(m2,1)}
@@ -1279,7 +1279,7 @@ function viewFinW(){
   // empréstimos e dívidas
   const fut=finDividas(m);
   fut.sort((a,b)=>b.rest-a.rest);const totFut=fut.reduce((a,x)=>a+x.rest,0);
-  h+=`<div class="sec"><h2>Dívidas e parcelas a pagar</h2><span>toque para ver as parcelas</span></div><div class="card">`+(fut.length?`<div class="hint" style="margin-bottom:6px">Total ainda a pagar: <b>${brl(totFut)}</b></div>`+fut.map(x=>divLinha(x)).join(''):'<div class="empty">Nenhuma dívida futura lançada.</div>')+`</div>`;
+  h+=`<div class="sec"><h2>Dívidas e parcelas a pagar</h2><span>a partir de ${MESES[+m.slice(5)-1].slice(0,3).toLowerCase()}/${m.slice(2,4)}</span></div><div class="card">`+(fut.length?`<div class="hint" style="margin-bottom:6px">Total ainda a pagar: <b>${brl(totFut)}</b></div>`+fut.map(x=>divLinha(x)).join(''):'<div class="empty">Nenhuma dívida futura lançada.</div>')+`</div>`;
   const pm=[];for(let k=0;k<12;k++)pm.push(addMes(m,k));h+=projChart(pm,pm.map(x=>sal[x]?sal[x].fim:0),c.acumula===false?'resultado de cada mês':'saldo');
   h+=`<button class="btn light" data-act="fcfg" style="width:100%;margin-top:12px">⚙️ Configurar receitas e compromissos</button>`;
   return h;
