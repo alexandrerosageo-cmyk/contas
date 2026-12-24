@@ -1189,10 +1189,13 @@ function fcfg(){return S.fin.cfg||{titulo:'Finanças',inicio:ym(new Date()),sald
 function inRange(m,de,ate){return (!de||m>=de)&&(!ate||m<=ate)}
 function recItens(m,f){const d=S.fin.meses[m];const l=d&&d.recItens&&d.recItens[f.id];return Array.isArray(l)?l:[]}
 function fRec(m,f){const d=S.fin.meses[m];const it=recItens(m,f);if(it.length)return it.reduce((a,x)=>a+(+x.v||0),0);if(d&&d.rec&&d.rec[f.id]!=null)return +d.rec[f.id];return (+f.padrao&&inRange(m,f.de,f.ate))?+f.padrao:0}
-function fComp(m,i){const r=fCompRaw(m,i);if(i.tipo!=='Cartão')return r;const vinc=fcfg().itens.filter(j=>j.cartao===i.id&&j.id!==i.id);if(!vinc.length)return r;
-  const ded=vinc.reduce((a,j)=>a+fCompRaw(m,j).v,0);if(!ded)return r;return {...r,v:Math.max(0,Math.round((r.v-ded)*100)/100),bruto:r.v,ded,vinc:vinc.map(j=>({nome:j.nome,v:fCompRaw(m,j).v})).filter(x=>x.v)}}
+function fReal(m,i){const d=S.fin.meses[m];const c=d&&d.comp&&d.comp[i.id];return c&&c.real!=null&&c.real!==''?+c.real:null}
+function cardDe(i){if(i.tipo==='Cartão'||!i.cartao)return null;return fcfg().itens.find(k=>k.id===i.cartao&&k.tipo==='Cartão')||null}
+function fComp(m,i){const r=fCompRaw(m,i);if(i.tipo!=='Cartão')return r;const vinc=fcfg().itens.filter(j=>j.cartao===i.id&&j.id!==i.id).map(j=>({nome:j.nome,v:fCompRaw(m,j).v})).filter(x=>x.v);
+  const inc=Math.round(vinc.reduce((a,j)=>a+j.v,0)*100)/100;const real=fReal(m,i);
+  const v=real!=null?real:Math.round((r.v+inc)*100)/100;return {...r,v,base:r.v,inc,vinc,real,outros:real!=null?Math.round((real-inc)*100)/100:null}}
 function fCompRaw(m,i){const d=S.fin.meses[m];const c=d&&d.comp&&d.comp[i.id];if(c&&c.v!=null)return {v:+c.v,ok:!!c.ok,prev:false};return {v:(+i.padrao&&inRange(m,i.de,i.ate))?+i.padrao:0,ok:false,prev:true}}
-function finMes(m){const c=fcfg();let rec=0,comp=0,pago=0;for(const f of c.fontes)rec+=fRec(m,f);for(const i of c.itens){const x=fComp(m,i);comp+=x.v;if(x.ok)pago+=x.v}return{rec,comp,pago,aberto:comp-pago}}
+function finMes(m){const c=fcfg();let rec=0,comp=0,pago=0;for(const f of c.fontes)rec+=fRec(m,f);for(const i of c.itens){if(cardDe(i))continue;const x=fComp(m,i);comp+=x.v;if(x.ok)pago+=x.v}return{rec,comp,pago,aberto:comp-pago}}
 function finSaldos(ate){const c=fcfg();const ac=c.acumula!==false;const out={};let s=+c.saldoInicial||0;let m=c.inicio||ym(new Date());let k=0;while(m<=ate&&k++<360){const r=finMes(m);const ini=ac?s:0;s=ini+r.rec-r.comp;out[m]={ini,fim:s,...r,ac};m=addMes(m,1)}return out}
 function finDividas(m){const c=fcfg();const H=finHorizonte();const hoje=ym(new Date());const out=[];
   let ini=c.inicio||hoje;for(const k of Object.keys(S.fin.meses))if(k<ini)ini=k;
@@ -1217,7 +1220,7 @@ function abrirDiv(id,w){S.fdivW=w||S.fdivW||S.fw;setW(S.fdivW);const it=fcfg().i
    <button data-act="fdivok" data-m="${mm}" aria-label="Marcar ${mesLabel(mm)} como paga" style="margin-left:8px;width:32px;height:32px;border-radius:50%;border:2px solid ${x.ok?'#1f6b45':'#d6d3cb'};background:${x.ok?'#1f6b45':'#fff'};color:#fff;font-weight:800">${x.ok?'✓':''}</button></div>`).join('')}</div>`;
   document.getElementById('scrim').classList.add('on');sh.classList.add('on')}
 async function divToggle(m){const id=S.fdivId;const W=S.fdivW;setW(W);const it=fcfg().itens.find(x=>x.id===id);if(!it)return;const x=fCompRaw(m,it);if(!x.v)return;
-  const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));d.comp=d.comp||{};d.comp[id]={v:x.v,ok:!x.ok};S.fin.meses[m]=d;
+  const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));d.comp=d.comp||{};d.comp[id]={...(d.comp[id]||{}),v:x.v,ok:!x.ok};S.fin.meses[m]=d;
   const sc=document.querySelector('#sheet .list');const top=sc?document.getElementById('sheet').scrollTop:0;render();abrirDiv(id);document.getElementById('sheet').scrollTop=top;
   try{await S.db.doc(finColW(W)+'/'+m).set(d)}catch(e){dbErr(e)}}
 function finHorizonte(){let h=addMes(ym(new Date()),36);for(const k of Object.keys(S.fin.meses))if(k>h)h=k;for(const i of fcfg().itens)if(i.ate&&i.ate>h)h=i.ate;return h}
@@ -1269,14 +1272,14 @@ function viewFinW(){
   h+=`<div class="sec"><h2>Receitas</h2><span>${brl(r.rec)}</span></div><div class="list">`+(c.fontes.length?c.fontes.map(f=>{const v=fRec(m,f);const d=S.fin.meses[m];const prev=!(d&&d.rec&&d.rec[f.id]!=null)&&v>0;
     return `<button class="it" data-act="fval" data-k="rec" data-id="${esc(f.id)}"><div class="ic">💵</div><div class="x"><b>${esc(f.nome)}</b><small>${recItens(m,f).length?recItens(m,f).map(x=>esc(x.nome||'—')+' '+brl(x.v)).join(' · '):prev?'previsto (padrão)':v?'lançado':'sem valor neste mês'}</small></div><div class="v" style="color:${v?'#1f6b45':'var(--mute)'}">${brl(v)}</div></button>`}).join(''):'<div class="empty">Nenhuma fonte de receita ainda.</div>')+`</div><button class="btn light sm" data-act="fnovo" data-k="rec" style="margin-top:8px">+ Receita</button>${S.fw==='alex'?`<button class="btn light sm" data-act="marcpull" style="margin-top:8px;margin-left:6px">⟳ Puxar do La Carpintería</button>`:''}`;
   // compromissos
-  const itens=c.itens.map(i=>({i,...fComp(m,i)}));const vis=itens.filter(x=>x.v>0);const ocultos=itens.length-vis.length;
+  const itens=c.itens.map(i=>({i,...fComp(m,i),naFat:cardDe(i)}));const vis=itens.filter(x=>x.v>0);const ocultos=itens.length-vis.length;
   const lista=S.fall?itens:vis;const grupos={};for(const x of lista)(grupos[x.i.tipo||'Diversos']=grupos[x.i.tipo||'Diversos']||[]).push(x);
   h+=`<div class="sec"><h2>Compromissos</h2><span>${brl(r.comp)}</span></div>`;
   if(!lista.length)h+=`<div class="list"><div class="empty">Nada a pagar neste mês.</div></div>`;
   for(const [t,xs] of Object.entries(grupos)){
-    h+=`<div class="day">${FIN_EMO[t]||'•'} ${esc(t)} · ${brl(xs.reduce((a,x)=>a+x.v,0))}</div><div class="list">`+xs.map(x=>`<div class="it" style="padding:10px 12px">
+    h+=`<div class="day">${FIN_EMO[t]||'•'} ${esc(t)} · ${brl(xs.reduce((a,x)=>a+(x.naFat?0:x.v),0))}</div><div class="list">`+xs.map(x=>`<div class="it" style="padding:10px 12px">
       <button data-act="fok" data-id="${esc(x.i.id)}" aria-label="Marcar como pago" style="width:34px;height:34px;border-radius:50%;border:2px solid ${x.ok?'#1f6b45':'#d6d3cb'};background:${x.ok?'#1f6b45':'#fff'};color:#fff;font-weight:800;flex:0 0 auto" ${x.v?'':'disabled'}>${x.ok?'✓':''}</button>
-      <button data-act="fval" data-k="comp" data-id="${esc(x.i.id)}" style="all:unset;flex:1;display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0"><div class="x"><b style="${x.ok?'text-decoration:line-through;color:var(--mute)':''}">${esc(x.i.nome)}</b><small>${x.i.dia?'vence dia '+x.i.dia+' · ':''}${x.ok?'pago':x.prev&&x.v?'previsto':x.v?'a pagar':'—'}${x.i.cartao?' · 💳 '+esc((c.itens.find(k=>k.id===x.i.cartao)||{}).nome||'cartão'):''}${x.ded?`<br>fatura ${brl(x.bruto)} − ${x.vinc.map(y=>esc(y.nome)).join(', ')} ${brl(x.ded)}`:''}</small></div><div class="v">${brl(x.v)}</div></button></div>`).join('')+`</div>`;
+      <button data-act="fval" data-k="comp" data-id="${esc(x.i.id)}" style="all:unset;flex:1;display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0"><div class="x"><b style="${x.ok?'text-decoration:line-through;color:var(--mute)':''}">${esc(x.i.nome)}</b><small>${x.i.dia?'vence dia '+x.i.dia+' · ':''}${x.ok?'pago':x.prev&&x.v?'previsto':x.v?'a pagar':'—'}${x.naFat?' · <b>na fatura do 💳 '+esc(x.naFat.nome)+'</b>':''}${x.i.tipo==='Cartão'&&x.inc?(x.real!=null?`<br>fatura real ${brl(x.real)} = ${x.vinc.map(y=>esc(y.nome)+' '+brl(y.v)).join(' + ')} + outros ${brl(x.outros)}`:`<br>lançado ${brl(x.base)} + ${x.vinc.map(y=>esc(y.nome)+' '+brl(y.v)).join(' + ')} · falta a fatura real`):x.i.tipo==='Cartão'&&x.real!=null?'<br>fatura real':''}</small></div><div class="v" style="${x.naFat?'color:var(--mute)':''}">${brl(x.v)}</div></button></div>`).join('')+`</div>`;
   }
   if(cartoesPerfil().length)h+=`<button class="btn light sm" data-act="fat" style="margin-top:10px;margin-right:6px">💳 Faturas dos cartões</button>`;
   h+=`<button class="btn sm" data-act="fnovo" data-k="comp" style="margin-top:10px;margin-right:6px">+ Compromisso (à vista ou parcelado)</button>`;
@@ -1370,7 +1373,7 @@ async function salvarNovoFin(){
     if(!S.fin.cfg||mudouCfg){if(!c.inicio)c.inicio=S.fmes;await S.db.doc(finCfgW(S.fw)).set(c);S.fin.cfg=c}
     for(let k=0;k<n;k++){const m=addMes(S.fmes,k);const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));
       if(kind==='rec'){const atual=fRec(m,it);d.rec=d.rec||{};const its=(d.recItens||{})[it.id];if(Array.isArray(its)&&its.length){its.push({nome:'Avulso',v:pl.vals[k]});d.rec[it.id]=its.reduce((a,x)=>a+(+x.v||0),0)}else d.rec[it.id]=Math.round((atual+pl.vals[k])*100)/100}
-      else{const atual=fComp(m,it);d.comp=d.comp||{};d.comp[it.id]={v:Math.round(((atual.v||0)+pl.vals[k])*100)/100,ok:(k===0?ok:false)&&!(atual.v>0&&!atual.ok)}}
+      else{const atual=fCompRaw(m,it);d.comp=d.comp||{};d.comp[it.id]={...(d.comp[it.id]||{}),v:Math.round(((atual.v||0)+pl.vals[k])*100)/100,ok:(k===0?ok:false)&&!(atual.v>0&&!atual.ok)}}
       await S.db.doc(finColW(S.fw)+'/'+m).set(d);S.fin.meses[m]=d;if(n>1)toast('Lançando… '+(k+1)+'/'+n)}
     closeSheet();toast(n>1?`Lançado em ${n} meses ✓`:'Lançado ✓');render();
   }catch(e){dbErr(e)}
@@ -1381,20 +1384,26 @@ function abrirFaturas(cardId){
   const n=S.fatN||12;const meses=[];for(let k=0;k<n;k++)meses.push(addMes(S.fmes,k));
   const sh=document.getElementById('sheet');
   sh.innerHTML=`<div class="grab"></div><h3>💳 Faturas dos cartões<button class="btn light sm" data-act="close">Fechar</button></h3>
-  <p class="hint">${FIN_NOME[S.fw]} · digite a <b>fatura total</b> de cada mês, como vem do banco. Deixe em branco o que não souber.</p>
+  <p class="hint">${FIN_NOME[S.fw]} · <b>Lançado</b>: o que você prevê de gastos no cartão (sem empréstimos — as parcelas vinculadas entram sozinhas). <b>Real</b>: a fatura que veio do banco; quando preenchida, ela vale. Deixe em branco o que não souber.</p>
   <div class="chips scroll" style="margin-bottom:10px">${cards.map(x=>`<button class="chip ${x.id===card.id?'on':''}" data-act="fatcard" data-id="${esc(x.id)}">${esc(x.nome.replace(/^Cartão\s*/i,''))}</button>`).join('')}</div>
+  <div style="display:grid;grid-template-columns:1fr 96px 96px;gap:6px;font-size:11px;font-weight:800;color:var(--mute);text-transform:uppercase"><span></span><span style="text-align:right">Lançado</span><span style="text-align:right">Real</span></div>
   <div id="fatrows">${meses.map(m=>{const r=fCompRaw(m,card);const liq=fComp(m,card);const d=S.fin.meses[m];const tem=d&&d.comp&&d.comp[card.id]&&d.comp[card.id].v!=null;
-    return `<div class="fatr" data-m="${m}" style="display:grid;grid-template-columns:1fr 130px;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #f2f0ea"><div><b style="text-transform:capitalize;font-size:14px">${mesLabel(m)}</b><br><small style="color:var(--mute)">${r.ok?'✓ paga':tem?'lançada':r.v?'prevista (padrão)':'—'}${liq.ded?` · sai ${brl(liq.ded)} de compromissos`:''}</small></div>
-    <input class="inp" inputmode="decimal" data-orig="${tem?r.v:''}" value="${tem&&r.v?String(r.v).replace('.',','):''}" placeholder="${!tem&&r.v?String(r.v).replace('.',','):'0,00'}" style="padding:9px 10px;text-align:right"></div>`}).join('')}</div>
+    return `<div class="fatr" data-m="${m}" style="display:grid;grid-template-columns:1fr 96px 96px;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #f2f0ea"><div style="min-width:0"><b style="text-transform:capitalize;font-size:14px">${mesLabel(m)}</b><br><small style="color:var(--mute)">${r.ok?'✓ paga · ':''}${liq.inc?`+ empréstimos ${brl(liq.inc)} · `:''}fatura ${brl(liq.v)}${liq.real!=null&&liq.inc?` · outros ${brl(liq.outros)}`:''}</small></div>
+    <input class="inp fl" inputmode="decimal" data-orig="${tem?r.v:''}" value="${tem&&r.v?String(r.v).replace('.',','):''}" placeholder="${!tem&&r.v?String(r.v).replace('.',','):'0,00'}" style="padding:9px 8px;text-align:right;min-width:0">
+    <input class="inp fr" inputmode="decimal" data-orig="${liq.real!=null?liq.real:''}" value="${liq.real!=null?liq.real.toFixed(2).replace('.',','):''}" placeholder="—" style="padding:9px 8px;text-align:right;min-width:0"></div>`}).join('')}</div>
   <button class="btn light sm" data-act="fatmais" style="margin-top:8px">+ mais 12 meses</button>
   <div class="actions"><button class="btn" data-act="fatsave">Salvar faturas</button></div>`;
   document.getElementById('scrim').classList.add('on');sh.classList.add('on');
 }
 async function salvarFaturas(){
   const id=S.fatCard;const rows=[...document.querySelectorAll('.fatr')];let n=0;
-  try{for(const r of rows){const inp=r.querySelector('input');const txt=inp.value.trim();const orig=inp.dataset.orig;const m=r.dataset.m;
-      if(txt===''&&orig==='')continue;const v=txt===''?0:Math.round((parseVal(txt)||0)*100)/100;if(orig!==''&&+orig===v)continue;
-      const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));d.comp=d.comp||{};const ok=!!(d.comp[id]&&d.comp[id].ok);d.comp[id]={v,ok:v?ok:false};
+  try{for(const r of rows){const inp=r.querySelector('input.fl'),ir=r.querySelector('input.fr');const txt=inp.value.trim(),orig=inp.dataset.orig,rt=ir.value.trim(),ro=ir.dataset.orig;const m=r.dataset.m;
+      const mudouL=!(txt===''&&orig==='')&&!(orig!==''&&+orig===Math.round((parseVal(txt)||0)*100)/100&&txt!=='');
+      const rv=rt===''?null:Math.round((parseVal(rt)||0)*100)/100;const mudouR=(ro===''?null:+ro)!==rv;
+      if(!mudouL&&!mudouR)continue;
+      const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));d.comp=d.comp||{};const atual=d.comp[id]||{};const ok=!!atual.ok;
+      const nc={...atual};if(mudouL)nc.v=txt===''?0:Math.round((parseVal(txt)||0)*100)/100;else if(nc.v==null)nc.v=fCompRaw(m,fcfg().itens.find(x=>x.id===id)).v;
+      if(rv==null)delete nc.real;else nc.real=rv;nc.ok=(nc.v||nc.real)?ok:false;d.comp[id]=nc;
       await S.db.doc(finColW(S.fw)+'/'+m).set(d);S.fin.meses[m]=d;n++}
     closeSheet();render();toast(n?`${n} ${n>1?'faturas salvas':'fatura salva'} ✓`:'Nada alterado');
   }catch(e){dbErr(e)}
@@ -1411,14 +1420,16 @@ function abrirFinVal(kind,id){
     return `<div class="fld"><label>Detalhar por cliente (opcional)</label><div id="fclis">${its.map(x=>cliRow(x.nome,x.v)).join('')}</div>
     <datalist id="fclinomes">${nomes.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
     <button class="btn light sm" data-act="fcliadd" style="margin-top:6px">+ Cliente</button><div class="hint" id="fclitot">${its.length?'O total da receita é a soma dos clientes.':'Ex.: Marcenaria → Janete, Daniel… O total vira a soma.'}</div></div>`})():''}
-  ${liq&&liq.ded?`<div class="capt" style="background:#e7f0fb;color:#2a5aa8">💳 Digite a <b>fatura total</b> do cartão. Desse valor saem os compromissos pagos com ele: ${liq.vinc.map(x=>esc(x.nome)+' '+brl(x.v)).join(', ')} → fica <b>${brl(liq.v)}</b>.</div>`:''}
-  ${cartoes.length?`<div class="fld"><label>Pago com cartão?</label><select class="inp" id="fvcard"><option value="">Não (boleto, débito, pix…)</option>${cartoes.map(x=>`<option value="${esc(x.id)}" ${it.cartao===x.id?'selected':''}>💳 ${esc(x.nome)}</option>`).join('')}</select><div class="hint">Se sim, o valor sai da fatura desse cartão para não contar duas vezes (vale para todos os meses deste compromisso).</div></div>`:''}
+  ${liq?`<div class="capt" style="background:#e7f0fb;color:#2a5aa8">💳 O valor acima é o <b>lançado/previsto</b> do cartão${liq.inc?`, sem os empréstimos. A fatura soma ${liq.vinc.map(x=>esc(x.nome)+' '+brl(x.v)).join(' + ')} → <b>${brl(liq.base+liq.inc)}</b>`:''}. Quando chegar a fatura do banco, digite abaixo: ela passa a valer${liq.inc?' e os outros gastos ficam = fatura real − empréstimos':''}.</div>
+  <div class="fld"><label>Fatura real de ${mesLabel(m)} (opcional)</label><input class="inp" id="fvreal" inputmode="decimal" value="${liq.real!=null?liq.real.toFixed(2).replace('.',','):''}" placeholder="como veio do banco"><div class="hint" id="fvrealh"></div></div>`:''}
+  ${cartoes.length?`<div class="fld"><label>Pago com cartão?</label><select class="inp" id="fvcard"><option value="">Não (boleto, débito, pix…)</option>${cartoes.map(x=>`<option value="${esc(x.id)}" ${it.cartao===x.id?'selected':''}>💳 ${esc(x.nome)}</option>`).join('')}</select><div class="hint">Se sim, cada parcela entra na fatura desse cartão (e não conta duas vezes no total). Vale para todos os meses deste compromisso.</div></div>`:''}
   ${kind==='comp'?`<label class="fld" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="fvok" ${ok?'checked':''} style="width:20px;height:20px;accent-color:var(--acc)"> Já está pago</label>`:''}
   <div class="fld"><label>Aplicar este valor</label><select class="inp" id="fvapl"><option value="mes">Só em ${mesLabel(m)}</option>${(()=>{const fut=Object.keys(S.fin.meses).filter(x=>x>m&&(kind==='rec'?((S.fin.meses[x].rec||{})[it.id]||0)>0:(((S.fin.meses[x].comp||{})[it.id]||{}).v||0)>0)).length;return fut?`<option value="prox">Neste e nos próximos ${fut} ${fut>1?'meses que já têm valor':'mês que já tem valor'} (parcelas)</option>`:''})()}<option value="rep">Repetir por mais meses…</option></select>
   <input class="inp" id="fvrep" inputmode="numeric" placeholder="quantos meses a mais?" style="margin-top:6px;display:none"></div>
   <div class="actions" id="fvacts"><button class="btn bad" data-act="fdel">Excluir</button><button class="btn" data-act="fvalsave">Salvar</button></div>`;
   document.getElementById('scrim').classList.add('on');sh.classList.add('on');
   const fc=document.getElementById('fclis');if(fc){fc.oninput=atualizaCliTot;atualizaCliTot()}
+  const fr=document.getElementById('fvreal');if(fr&&liq){const upd=()=>{const rv=parseVal(fr.value);document.getElementById('fvrealh').textContent=fr.value.trim()&&!isNaN(rv)?(liq.inc?`Outros gastos do cartão: ${brl(rv-liq.inc)} (fatura ${brl(rv)} − empréstimos ${brl(liq.inc)})`:''):''};fr.oninput=upd;upd()}
   const ap=document.getElementById('fvapl');if(ap)ap.onchange=()=>{document.getElementById('fvrep').style.display=ap.value==='rep'?'':'none'};
 }
 function abrirFinDel(){
@@ -1453,7 +1464,9 @@ async function salvarFinVal(){
   let alvo=[S.fmes];if(apl==='rep'){const n=Math.min(120,Math.max(0,parseInt(document.getElementById('fvrep').value)||0));for(let k=1;k<=n;k++)alvo.push(addMes(S.fmes,k))}
   else if(apl==='prox'){alvo=alvo.concat(Object.keys(S.fin.meses).filter(x=>x>S.fmes&&(kind==='rec'?((S.fin.meses[x].rec||{})[id]||0)>0:(((S.fin.meses[x].comp||{})[id]||{}).v||0)>0)).sort())}
   try{for(let k=0;k<alvo.length;k++){const m=alvo[k];const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));
-    if(kind==='rec'){d.rec=d.rec||{};d.rec[id]=val;d.recItens=d.recItens||{};if(clis.length)d.recItens[id]=clis.map(x=>({...x}));else delete d.recItens[id]}else{d.comp=d.comp||{};d.comp[id]={v:val,ok:k===0?ok:false}}
+    if(kind==='rec'){d.rec=d.rec||{};d.rec[id]=val;d.recItens=d.recItens||{};if(clis.length)d.recItens[id]=clis.map(x=>({...x}));else delete d.recItens[id]}else{d.comp=d.comp||{};const it0=fcfg().itens.find(x=>x.id===id);const nc={...(d.comp[id]||{}),v:val,ok:k===0?ok:false};
+      if(it0&&it0.tipo==='Cartão'&&k===0){const rt=(document.getElementById('fvreal')||{}).value;if(rt!=null){const rv=parseVal(rt);if(rt.trim()===''||isNaN(rv))delete nc.real;else nc.real=Math.round(rv*100)/100}}
+      d.comp[id]=nc}
     await S.db.doc(finColW(S.fw)+'/'+m).set(d);S.fin.meses[m]=d}
     {const c=JSON.parse(JSON.stringify(fcfg()));const it=(kind==='rec'?c.fontes:c.itens).find(x=>x.id===id);let mud=false;
      if(it){const nome=(document.getElementById('fvnome')||{}).value;if(nome&&nome.trim()&&nome.trim()!==it.nome){it.nome=nome.trim();mud=true}
@@ -1464,7 +1477,7 @@ async function salvarFinVal(){
     closeSheet();toast(alvo.length>1?`Salvo ✓ em ${alvo.length} meses`:'Salvo ✓');render()}catch(e){dbErr(e)}
 }
 async function toggleFinOk(id){const m=S.fmes;const it=fcfg().itens.find(x=>x.id===id);if(!it)return;const x=fCompRaw(m,it);if(!x.v)return;
-  const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));d.comp=d.comp||{};d.comp[id]={v:x.v,ok:!x.ok};S.fin.meses[m]=d;render();
+  const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));d.comp=d.comp||{};d.comp[id]={...(d.comp[id]||{}),v:x.v,ok:!x.ok};S.fin.meses[m]=d;render();
   try{await S.db.doc(finColW(S.fw)+'/'+m).set(d)}catch(e){dbErr(e)}}
 function abrirFinObs(){const d=S.fin.meses[S.fmes]||{};const sh=document.getElementById('sheet');
   sh.innerHTML=`<div class="grab"></div><h3>Anotação · ${mesLabel(S.fmes)}<button class="btn light sm" data-act="close">Fechar</button></h3><textarea class="inp" id="fobs" rows="4" placeholder="Ex.: Alex emprestou 750">${esc(d.obs||'')}</textarea><div class="actions"><button class="btn" data-act="fobssave">Salvar</button></div>`;
