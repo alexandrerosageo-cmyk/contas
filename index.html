@@ -1194,9 +1194,9 @@ function cardDe(i){if(i.tipo==='Cartão'||!i.cartao)return null;return fcfg().it
 function fComp(m,i){const r=fCompRaw(m,i);if(i.tipo!=='Cartão')return r;const vinc=fcfg().itens.filter(j=>j.cartao===i.id&&j.id!==i.id).map(j=>({nome:j.nome,v:fCompRaw(m,j).v})).filter(x=>x.v);
   const inc=Math.round(vinc.reduce((a,j)=>a+j.v,0)*100)/100;const real=fReal(m,i);
   const v=real!=null?real:Math.round((r.v+inc)*100)/100;return {...r,v,base:r.v,inc,vinc,real,outros:real!=null?Math.round((real-inc)*100)/100:null}}
-function fCompRaw(m,i){const d=S.fin.meses[m];const c=d&&d.comp&&d.comp[i.id];if(c&&c.v!=null)return {v:+c.v,ok:!!c.ok,prev:false};return {v:(+i.padrao&&inRange(m,i.de,i.ate))?+i.padrao:0,ok:false,prev:true}}
+function fCompRaw(m,i){const d=S.fin.meses[m];const c=d&&d.comp&&d.comp[i.id];if(c&&c.v!=null)return {v:+c.v,ok:!!c.ok,prev:false,baixa:c.baixa||null};return {v:(+i.padrao&&inRange(m,i.de,i.ate))?+i.padrao:0,ok:false,prev:true}}
 function finMes(m){const c=fcfg();let rec=0,comp=0,pago=0;for(const f of c.fontes)rec+=fRec(m,f);for(const i of c.itens){if(cardDe(i))continue;const x=fComp(m,i);comp+=x.v;if(x.ok)pago+=x.v}return{rec,comp,pago,aberto:comp-pago}}
-function finSaldos(ate){const c=fcfg();const ac=c.acumula!==false;const out={};let s=+c.saldoInicial||0;let m=c.inicio||ym(new Date());let k=0;while(m<=ate&&k++<360){const r=finMes(m);const ini=ac?s:0;s=ini+r.rec-r.comp;out[m]={ini,fim:s,...r,ac};m=addMes(m,1)}return out}
+function finSaldos(ate){const c=fcfg();const ac=c.acumula!==false;const out={};let s=+c.saldoInicial||0;let m=c.inicio||ym(new Date());let k=0;while(m<=ate&&k++<360){const fe=(c.fechamentos||{})[m];if(fe)s=+fe.saldo||0;const r=finMes(m);const ini=(ac||fe)?s:0;s=ini+r.rec-r.comp;out[m]={ini,fim:s,...r,ac};m=addMes(m,1)}return out}
 function finDividas(m){const c=fcfg();const H=finHorizonte();const hoje=ym(new Date());const out=[];
   let ini=c.inicio||hoje;for(const k of Object.keys(S.fin.meses))if(k<ini)ini=k;
   for(const i of c.itens){const card=i.tipo==='Cartão';let m2=card?m:ini;let rest=0,n=0,ult=null,pagas=0,atras=0,tot=0;
@@ -1216,7 +1216,7 @@ function abrirDiv(id,w){S.fdivW=w||S.fdivW||S.fw;setW(S.fdivW);const it=fcfg().i
   const sh=document.getElementById('sheet');
   sh.innerHTML=`<div class="grab"></div><h3>${FIN_EMO[it.tipo]||''} ${esc(it.nome)}<button class="btn light sm" data-act="close">Fechar</button></h3>
   <p class="hint">${ms.length-ab.length} paga${ms.length-ab.length===1?'':'s'} · <b>${ab.length} em aberto</b> · falta <b>${brl(rest)}</b>. Toque no círculo para marcar cada parcela como paga (pode marcar adiantadas).</p>
-  <div class="list">${ms.map(([mm,x])=>`<div class="it" style="${mm<hoje&&!x.ok?'background:#fdf1ef':''}"><div class="x"><b style="text-transform:capitalize;${x.ok?'text-decoration:line-through;color:var(--ink2)':''}">${mesLabel(mm)}</b><small>${x.ok?'paga':mm<hoje?'atrasada':mm===hoje?'este mês':'a pagar'}</small></div><div class="v">${brl(x.v)}</div>
+  <div class="list">${ms.map(([mm,x])=>`<div class="it" style="${mm<hoje&&!x.ok?'background:#fdf1ef':''}"><div class="x"><b style="text-transform:capitalize;${x.ok?'text-decoration:line-through;color:var(--ink2)':''}">${mesLabel(mm)}</b><small>${x.baixa?'baixa no fechamento':x.ok?'paga':mm<hoje?'atrasada':mm===hoje?'este mês':'a pagar'}</small></div><div class="v">${brl(x.v)}</div>
    <button data-act="fdivok" data-m="${mm}" aria-label="Marcar ${mesLabel(mm)} como paga" style="margin-left:8px;width:32px;height:32px;border-radius:50%;border:2px solid ${x.ok?'#1f6b45':'#d6d3cb'};background:${x.ok?'#1f6b45':'#fff'};color:#fff;font-weight:800">${x.ok?'✓':''}</button></div>`).join('')}</div>`;
   document.getElementById('scrim').classList.add('on');sh.classList.add('on')}
 async function divToggle(m){const id=S.fdivId;const W=S.fdivW;setW(W);const it=fcfg().itens.find(x=>x.id===id);if(!it)return;const x=fCompRaw(m,it);if(!x.v)return;
@@ -1265,7 +1265,7 @@ function viewFinW(){
   const doc=S.fin.meses[m]||{};
   let h=`<div class="mnav"><button data-act="fprev">‹</button><b>${mesLabel(m)}</b><button data-act="fnext">›</button></div>`;
   h+=`<div class="card hero"><div class="lbl">${esc(c.titulo||'Finanças')} · ${r.ac===false?'resultado do mês':'saldo ao fim do mês'}</div><div class="big" style="color:${r.fim<0?'var(--bad)':'inherit'}">${antes?'—':brl(r.fim)}</div>
-   <div class="who" style="background:#faf9f6">${r.ac===false?'':`<div class="row"><span>Saldo anterior</span><span>${brl(r.ini)}</span></div>`}<div class="row"><span>+ Receitas</span><span style="color:#1f6b45">${brl(r.rec)}</span></div><div class="row"><span>− Compromissos</span><span style="color:var(--bad)">${brl(r.comp)}</span></div></div>
+   <div class="who" style="background:#faf9f6">${(fcfg().fechamentos||{})[m]?`<div class="row"><span>🔄 Saldo de partida (recomeço)</span><span>${brl(r.ini)}</span></div>`:r.ac===false?'':`<div class="row"><span>Saldo anterior</span><span>${brl(r.ini)}</span></div>`}<div class="row"><span>+ Receitas</span><span style="color:#1f6b45">${brl(r.rec)}</span></div><div class="row"><span>− Compromissos</span><span style="color:var(--bad)">${brl(r.comp)}</span></div></div>
    <div class="split" style="margin-top:10px"><div class="who"><div class="n">✓ Pago</div><div class="row"><span></span><span>${brl(r.pago)}</span></div></div><div class="who"><div class="n">⏳ Em aberto</div><div class="row"><span></span><span>${brl(r.aberto)}</span></div></div></div>
    <div class="hint" style="margin-top:10px">${doc.obs?'📝 '+esc(doc.obs)+' · ':''}<a href="#" data-act="fobs" style="color:var(--acc);font-weight:700">${doc.obs?'editar anotação':'+ anotação do mês'}</a></div></div>`;
   // receitas
@@ -1499,8 +1499,38 @@ function viewFinCfg(){
    ${c.itens.map((it,i)=>`<div class="fci" data-i="${i}" data-id="${esc(it.id)}" style="display:grid;grid-template-columns:1fr 1fr 34px;gap:6px;padding:8px 0;border-top:${i?'1px solid #f2f0ea':'0'}">${mi('','nome',it.nome,'Nome')}<select class="inp" data-k="tipo" style="padding:9px 6px;min-width:0">${FIN_TIPOS.map(t=>`<option ${t===it.tipo?'selected':''}>${t}</option>`).join('')}</select><button class="btn bad sm" data-act="fcfgdel" data-k="itens" data-i="${i}" style="padding:8px 0">✕</button>
     ${mi('','padrao',it.padrao?String(it.padrao).replace('.',','):'','Parcela/valor padrão','inputmode="decimal"')}${mi('','dia',it.dia,'Dia venc.','inputmode="numeric"')}<span></span>${mi('','de',it.de,'','type="month"')}${mi('','ate',it.ate,'','type="month"')}</div>`).join('')}
    <button class="btn light sm" data-act="fcfgadd" data-k="itens" style="margin-top:8px">+ Compromisso</button></div>
-  <button class="btn" data-act="fcfgsave" style="width:100%;padding:14px">Salvar configuração</button>`;
+  <button class="btn" data-act="fcfgsave" style="width:100%;padding:14px">Salvar configuração</button>
+  ${fechCard()}`;
 }
+function fechPend(M){const c=fcfg();let ini=c.inicio||M;for(const k of Object.keys(S.fin.meses))if(k<ini)ini=k;const out=[];
+  for(const i of c.itens){let m=ini;while(m<M){const x=fCompRaw(m,i);if(x.v>0&&!x.ok)out.push([m,i,x.v]);m=addMes(m,1)}}return out}
+function fechCard(){const c=fcfg();const fs=c.fechamentos||{};const M=S.fechM||'2027-01';const pend=fechPend(M);
+  const sal=finSaldos(addMes(M,-1))[addMes(M,-1)];
+  return `<div class="card set" style="margin-top:14px"><h4>🔄 Fechar o ano e recomeçar</h4>
+   <p>Para começar um mês "do zero" sem apagar nada: o saldo passa a partir do valor que vocês informarem, e o histórico de antes continua lá do jeito que está.</p>
+   ${Object.keys(fs).sort().map(k=>`<div class="capt" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Recomeço em <b>${mesLabel(k)}</b> com saldo ${brl(fs[k].saldo)}${fs[k].baixas?` · ${fs[k].baixas} baixa${fs[k].baixas>1?'s':''}`:''}</span><button class="btn light sm" data-act="fechdesf" data-m="${k}">Desfazer</button></div>`).join('')}
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="fld"><label>Recomeçar em</label><input class="inp" type="month" id="fechm" value="${M}" style="min-width:0"></div>
+    <div class="fld"><label>Saldo de partida</label><input class="inp" id="fechs" inputmode="decimal" placeholder="0,00" style="min-width:0"></div></div>
+   <p style="margin-top:4px">Saldo que o app calcula hoje para o fim de ${mesLabel(addMes(M,-1))}: <b>${sal?brl(sal.fim):'—'}</b>. Digite o saldo real (o que tem na conta) ou deixe 0.</p>
+   ${pend.length?`<label style="display:flex;gap:10px;align-items:flex-start;font-weight:600;margin-top:8px"><input type="checkbox" id="fechb" checked style="width:20px;height:20px;accent-color:var(--acc);flex:0 0 auto"> Dar baixa em ${pend.length} parcela${pend.length>1?'s':''} sem ✓ antes de ${mesLabel(M)} (${brl(pend.reduce((a,x)=>a+x[2],0))}) — deixam de aparecer como atrasadas, marcadas como "baixa no fechamento"</label>`:''}
+   <button class="btn" data-act="fechsave" style="width:100%;margin-top:10px">Fechar e recomeçar em ${mesLabel(M)}</button></div>`}
+async function fecharAno(){const M=document.getElementById('fechm').value;if(!M){toast('Escolha o mês');return}
+  const sv=parseVal(document.getElementById('fechs').value||'0');const saldo=isNaN(sv)?0:Math.round(sv*100)/100;
+  const bx=(document.getElementById('fechb')||{}).checked;const pend=bx?fechPend(M):[];
+  try{const porMes={};for(const [m,i] of pend)(porMes[m]=porMes[m]||[]).push(i);
+    for(const [m,its] of Object.entries(porMes)){const d=JSON.parse(JSON.stringify(S.fin.meses[m]||{}));d.comp=d.comp||{};
+      for(const i of its){const x=fCompRaw(m,i);d.comp[i.id]={...(d.comp[i.id]||{}),v:x.v,ok:true,baixa:M}}
+      await S.db.doc(finColW(S.fw)+'/'+m).set(d);S.fin.meses[m]=d}
+    const c=JSON.parse(JSON.stringify(fcfg()));c.fechamentos=c.fechamentos||{};c.fechamentos[M]={saldo,baixas:pend.length,at:Date.now(),by:S.me||''};
+    await S.db.doc(finCfgW(S.fw)).set(c);S.fin.cfg=c;S.finDraft=null;render();toast(`Recomeço em ${mesLabel(M)} ✓`);
+  }catch(e){dbErr(e)}}
+async function desfazerFech(M){
+  try{for(const [m,d0] of Object.entries(S.fin.meses)){if(!d0.comp)continue;let mud=false;const d=JSON.parse(JSON.stringify(d0));
+      for(const id in d.comp){if(d.comp[id].baixa===M){d.comp[id].ok=false;delete d.comp[id].baixa;mud=true}}
+      if(mud){await S.db.doc(finColW(S.fw)+'/'+m).set(d);S.fin.meses[m]=d}}
+    const c=JSON.parse(JSON.stringify(fcfg()));if(c.fechamentos){delete c.fechamentos[M];if(!Object.keys(c.fechamentos).length)delete c.fechamentos}
+    await S.db.doc(finCfgW(S.fw)).set(c);S.fin.cfg=c;S.finDraft=null;render();toast('Fechamento desfeito');
+  }catch(e){dbErr(e)}}
 function readFinCfg(){
   const g=(r,k)=>{const e=r.querySelector(`[data-k=${k}]`);return e?e.value.trim():''};const num=x=>{const v=parseVal(x);return isNaN(v)?undefined:v};
   const clean=o=>{for(const k in o)if(o[k]===undefined||o[k]==='')delete o[k];return o};
@@ -1508,7 +1538,10 @@ function readFinCfg(){
     fontes:[...document.querySelectorAll('.fcf')].map(r=>clean({id:r.dataset.id,nome:g(r,'nome'),padrao:num(g(r,'padrao')),de:g(r,'de'),ate:g(r,'ate')})),
     itens:[...document.querySelectorAll('.fci')].map(r=>clean({id:r.dataset.id,nome:g(r,'nome'),tipo:g(r,'tipo'),padrao:num(g(r,'padrao')),dia:parseInt(g(r,'dia'))||undefined,de:g(r,'de'),ate:g(r,'ate')}))};
 }
-async function salvarFinCfg(){const c=readFinCfg();c.fontes=c.fontes.filter(f=>f.nome);c.itens=c.itens.filter(i=>i.nome);
+async function salvarFinCfg(){const o=fcfg();const n=readFinCfg();const c={...o,...n};
+  c.fontes=n.fontes.filter(f=>f.nome).map(f=>({...((o.fontes||[]).find(x=>x.id===f.id)||{}),...f}));
+  c.itens=n.itens.filter(i=>i.nome).map(i=>{const x={...((o.itens||[]).find(y=>y.id===i.id)||{}),...i};for(const k of ['padrao','dia','de','ate'])if(!(k in i))delete x[k];return x});
+  for(const f of c.fontes)for(const k of ['padrao','de','ate'])if(!(k in (n.fontes.find(y=>y.id===f.id)||{})))delete f[k];
   try{await S.db.doc(finCfgW(S.fw)).set(c);S.finDraft=null;S.tab='fin';toast('Configuração salva ✓');render()}catch(e){dbErr(e)}}
 
 /* ===================== ALUGUÉIS ===================== */
@@ -1708,6 +1741,8 @@ document.addEventListener('click',async ev=>{
     case 'fcfg':S.tab='fincfg';S.finDraft=null;render();window.scrollTo(0,0);break;
     case 'fcfgadd':{const d=readFinCfg();d[b.dataset.k].push(b.dataset.k==='fontes'?{id:'f'+Date.now(),nome:''}:{id:'i'+Date.now(),nome:'',tipo:'Cartão'});S.finDraft=d;render();break}
     case 'fcfgdel':{const d=readFinCfg();d[b.dataset.k].splice(+b.dataset.i,1);S.finDraft=d;render();break}
+    case 'fechsave':fecharAno();break;
+    case 'fechdesf':if(!b.dataset.c){b.dataset.c=1;b.textContent='Confirmar';break}desfazerFech(b.dataset.m);break;
     case 'fcfgsave':salvarFinCfg();break;
     case 'finicio':{await S.db.doc(finCfgW(S.fw)).set({titulo:'Finanças '+(S.fw==='dai'?'da Dai':'do Alex'),inicio:ym(new Date()),saldoInicial:0,acumula:true,fontes:[],itens:[]});S.tab='fincfg';render();break}
     case 'aim':S.aim=b.dataset.id;S.amesA=null;render();break;
