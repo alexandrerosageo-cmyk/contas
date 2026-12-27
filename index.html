@@ -371,6 +371,7 @@ async function startData(){
     unsubs.push(db.doc(finCfgW(w)).onSnapshot(x=>{S.fins[w].cfg=x.exists?x.data():null;render()},()=>{}));
   }
   unsubs.push(db.collection('alu').onSnapshot(x=>{const o={};x.docs.forEach(d=>o[d.id]=d.data());S.alu.meses=o;render()},()=>{}));
+  unsubs.push(db.doc('cfg/fq').onSnapshot(x=>{S.fqCfg=x.exists?x.data():null},()=>{}));
   for(const k of ['doa','acao','custo'])unsubs.push(db.collection('fq_'+k).onSnapshot(x=>{S.fq[k]=x.docs.map(d=>({...d.data(),_id:d.id}));if(S.tab==='fq')render()},()=>{}));
   unsubs.push(db.doc('cfg/alu').onSnapshot(x=>{S.alu.cfg=x.exists?x.data():null;render()},()=>{}));
   unsubs.push(db.doc('cfg/main').onSnapshot(x=>{S.cfg=x.exists?x.data():null;dataChanged()},()=>{}));
@@ -407,7 +408,7 @@ function snapshotDocs(){
   const o={};for(const [m,d] of Object.entries(S.hist))o['hist/'+m]=d;for(const t of S.tx){const {_id,...d}=t;o['tx/'+_id]=d}for(const p of S.pend){const {_id,...d}=p;o['pend/'+_id]=d}
   if(S.cfg)o['cfg/main']=S.cfg;for(const w of FIN_WS){const W=S.fins[w];if(W.cfg)o[finCfgW(w)]=W.cfg;for(const [m,d] of Object.entries(W.meses))o[finColW(w)+'/'+m]=d}
   if(S.alu.cfg)o['cfg/alu']=S.alu.cfg;for(const [k,d] of Object.entries(S.alu.meses))o['alu/'+k]=d;
-  for(const k of ['doa','acao','custo'])for(const x of (S.fq[k]||[])){const {_id,...d}=x;o['fq_'+k+'/'+_id]=d}return o}
+  for(const k of ['doa','acao','custo'])for(const x of (S.fq[k]||[])){const {_id,...d}=x;o['fq_'+k+'/'+_id]=d}if(S.fqCfg)o['cfg/fq']=S.fqCfg;return o}
 function baixarArquivo(blob,nome){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nome;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 function baixarJSON(){const b=new Blob([JSON.stringify({backup:snapshotDocs(),geradoEm:new Date().toISOString()})],{type:'application/json'});baixarArquivo(b,'contas-casa-backup-'+today()+'.json');toast('Cópia completa baixada ✓')}
 /* gerador de .xlsx próprio (zip sem compressão), sem depender de internet */
@@ -1255,7 +1256,7 @@ function viewFq(){
     <div><small style="opacity:.75">Saldo em caixa</small><div style="font-size:18px;font-weight:800">${brl(D.caixa)}</div></div>
     <div><small style="opacity:.75">Ações · pessoas atendidas</small><div style="font-size:18px;font-weight:800">${D.acao.length} · ${D.pessoas.toLocaleString('pt-BR')}</div></div></div></div>
   <div class="seg" style="margin:12px 0;grid-template-columns:repeat(4,1fr)">${[['resumo','Resumo'],['doa','Doações'],['acao','Ações'],['doad','Doadores']].map(([k,l])=>`<button class="${t===k?'on':''}" data-act="fqtab" data-t="${k}">${l}</button>`).join('')}</div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px"><button class="btn sm" data-act="fqdoa">+ Doação</button><button class="btn sm" data-act="fqacao">+ Ação</button><button class="btn light sm" data-act="fqcusto">+ Custo</button><button class="btn light sm" data-act="fqrel">📄 Relatório</button></div>`;
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px"><button class="btn sm" data-act="fqdoa">+ Doação</button><button class="btn sm" data-act="fqacao">+ Ação</button><button class="btn light sm" data-act="fqcusto">+ Custo</button><button class="btn light sm" data-act="fqrel">📄 Relatório</button><button class="btn light sm" data-act="fqimp">📥 Importar extrato</button></div>`;
   const linhaDoa=x=>`<button class="it" data-act="fqdoa" data-id="${esc(x._id)}"><div class="ic">💚</div><div class="x"><b>${esc(x.doador||'Anônimo')}</b><small>${dLabel(x.d)} · ${esc(x.forma||'')}${x.acao?' · para '+esc((S.fq.acao.find(a=>a._id===x.acao)||{}).nome||'ação'):''}${x.obs?' · '+esc(x.obs):''}</small></div><div class="v">${brl(x.v)}</div></button>`;
   const linhaAcao=x=>`<button class="it" data-act="fqver" data-id="${esc(x._id)}"><div class="ic">🍲</div><div class="x"><b>${esc(x.nome)}</b><small>${dLabel(x.d)}${x.local?' · '+esc(x.local):''}${x.pessoas?' · '+x.pessoas+' pessoas':''}</small></div><div class="v">${brl(fqCustoAcao(x._id))}</div></button>`;
   if(t==='resumo'){
@@ -1347,6 +1348,96 @@ function gerarFqRel(){const ano=document.getElementById('fqrano').value,doador=d
   @media print{body>*:not(#fqrelov){display:none!important}#fqrelov{position:static}#fqrelov .bar{display:none}}</style>
   <div class="bar"><button class="btn light sm" data-act="fqrelfechar">‹ Voltar</button><button class="btn sm" data-act="fqrelprint">Imprimir / PDF</button><button class="btn light sm" data-act="fqrelcopy">Copiar texto (WhatsApp)</button></div><div class="doc">${fqRelHTML(ano,doador,nomes)}</div>`;
   ov.style.display='block'}
+
+/* ---------- importar extrato (Fome de Quê?) ---------- */
+const PDFJS_V='4.10.38';
+async function lerPDF(buf){const lib=await import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_V}/build/pdf.min.mjs`);
+  if(!lerPDF.port){const code=await (await fetch(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_V}/build/pdf.worker.min.mjs`)).text();lerPDF.port=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})),{type:'module'})}
+  lib.GlobalWorkerOptions.workerPort=lerPDF.port;
+  const pdf=await lib.getDocument({data:buf}).promise;const out=[];
+  for(let p=1;p<=pdf.numPages;p++){const pg=await pdf.getPage(p);const tc=await pg.getTextContent();const rows={};
+    for(const it of tc.items){if(!it.str||!it.str.trim())continue;const y=Math.round(it.transform[5]/3)*3;(rows[y]=rows[y]||[]).push([it.transform[4],it.str])}
+    for(const y of Object.keys(rows).map(Number).sort((a,b)=>b-a))out.push(rows[y].sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join('  '))}
+  return out}
+async function unzip(buf){const u8=new Uint8Array(buf);const dv=new DataView(buf);let e=u8.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('zip');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const files={};
+  for(let k=0;k<n;k++){const meth=dv.getUint16(p+10,true),csz=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
+    const name=new TextDecoder().decode(u8.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+    files[name]=async()=>{const lnl=dv.getUint16(off+26,true),lxl=dv.getUint16(off+28,true);const data=u8.subarray(off+30+lnl+lxl,off+30+lnl+lxl+csz);
+      if(meth===0)return new TextDecoder().decode(data);const ds=new DecompressionStream('deflate-raw');const st=new Blob([data]).stream().pipeThrough(ds);return await new Response(st).text()}}
+  return files}
+async function lerXLSX(buf){const f=await unzip(buf);const P=new DOMParser();const ss=[];
+  if(f['xl/sharedStrings.xml']){const x=P.parseFromString(await f['xl/sharedStrings.xml'](),'application/xml');for(const si of x.getElementsByTagName('si'))ss.push([...si.getElementsByTagName('t')].map(t=>t.textContent).join(''))}
+  const out=[];for(const nm of Object.keys(f).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()){const x=P.parseFromString(await f[nm](),'application/xml');
+    for(const r of x.getElementsByTagName('row')){const cel=[];for(const c of r.getElementsByTagName('c')){const t=c.getAttribute('t');const v=c.getElementsByTagName('v')[0];const is=c.getElementsByTagName('t')[0];let val=t==='s'&&v?ss[+v.textContent]:t==='inlineStr'&&is?is.textContent:v?v.textContent:'';
+        const st=c.getAttribute('s');if((!t||t==='n')&&/^\d{5}(\.\d+)?$/.test(val)&&+val>30000&&+val<60000){const d=new Date(Math.round((+val-25569)*864e5));val=String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')+'/'+d.getUTCFullYear()}
+        else if((!t||t==='n')&&/^-?\d+(\.\d+)?$/.test(val))val=(+val).toFixed(2).replace('.',',');cel.push(val)}
+      if(cel.some(Boolean))out.push(cel.join('  '))}}
+  return out}
+function lerOFX(txt){const out=[];for(const b of txt.split(/<STMTTRN>/i).slice(1)){const g=k=>{const m=b.match(new RegExp('<'+k+'>([^<\\r\\n]*)','i'));return m?m[1].trim():''};
+    const d=g('DTPOSTED');const v=parseFloat(g('TRNAMT').replace(',','.'));if(!d||isNaN(v))continue;
+    out.push(`${d.slice(6,8)}/${d.slice(4,6)}/${d.slice(0,4)}  ${g('NAME')} ${g('MEMO')}  ${v<0?'-':''}${Math.abs(v).toFixed(2).replace('.',',')}`)}return out}
+async function lerExtratoArquivo(file){const nm=file.name.toLowerCase();const buf=await file.arrayBuffer();const head=new TextDecoder('latin1').decode(new Uint8Array(buf).subarray(0,200));
+  if(nm.endsWith('.pdf')||head.startsWith('%PDF'))return lerPDF(buf);
+  if(head.startsWith('PK'))return lerXLSX(buf);
+  let txt=new TextDecoder('utf-8').decode(buf);if(txt.includes('\uFFFD'))txt=new TextDecoder('latin1').decode(buf);
+  if(/<OFX>|<STMTTRN>/i.test(txt))return lerOFX(txt);
+  if(/<table/i.test(txt)){const doc=new DOMParser().parseFromString(txt,'text/html');return [...doc.querySelectorAll('tr')].map(tr=>[...tr.children].map(td=>td.textContent.trim()).join('  ')).filter(Boolean)}
+  if(/^\uFFFD?\xD0\xCF|^\u00D0\u00CF/.test(head))throw new Error('xls');
+  return txt.split(/\r?\n/).map(l=>l.replace(/[;\t]/g,'  ').replace(/"/g,''))}
+const FQ_CRED=/(pix\s*recebid|transfer[êe]ncia\s*recebid|transf\.?\s*recebid|recebimento|receb(ido|ida)|cr[ée]dito|dep[óo]sito|dep\.|ted\s*recebid|doc\s*recebid|\btev\b.*cred|pix\s*cred|cr[ée]d\.)/i;
+const FQ_DEB=/(enviad|pagamento|pagto|pgto|compra|d[ée]bito|saque|tarifa|iof|juros|aplica[çc][ãa]o|resgate|fatura|boleto|transfer[êe]ncia\s*enviad|pix\s*enviad)/i;
+function fqNome(desc){let s=' '+desc+' ';
+  s=s.replace(/\d{2}\/\d{2}(\/\d{2,4})?/g,' ').replace(/-?\s*R?\$?\s?\d{1,3}(\.\d{3})*,\d{2}\s?[CD]?\b/g,' ')
+   .replace(/[•*\u2022]{2,}[\d.•*\u2022\-]*/g,' ').replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g,' ')
+   .replace(/(?<![A-Za-zÀ-ú])(pix\s*recebid[oa]|transfer[êe]ncia\s*recebid[oa]|transf\.?\s*recebid[oa]|recebid[oa]|recebimento|cr[ée]dito|dep[óo]sito|ted|doc|pix|pelo|de|da|do|em\s*conta|conta|ag[êe]ncia|ag\.?|c\/c|cpf|cnpj|transfer[êe]ncia|transf\.?|tev|rem\.?|remetente|origem|em|dinheiro|esp[ée]cie|caixa|eletr[ôo]nico|autoatendimento|recebida|recebido)(?![A-Za-zÀ-ú])/gi,' ')
+   .replace(/\b\d+\b/g,' ').replace(/[|:;]/g,' ');
+  s=s.split(/\s+-\s+|\s{2,}/).map(x=>x.trim()).filter(x=>x.length>=3&&/[A-Za-zÀ-ú]{3}/.test(x))[0]||'';
+  s=s.replace(/\s+/g,' ').trim().replace(/[-.,]+$/,'');
+  return s.toLowerCase().replace(/(^|\s)([a-zà-ú])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\b(Da|De|Do|Dos|Das|E)\b/g,w=>w.toLowerCase())}
+function fqAnalisar(linhas,ano){const out=[];let dataAtual=null;const ign=new Set(((S.fqCfg&&S.fqCfg.ignorar)||[]).map(x=>norm(x)));
+  const MES={jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,nov:11,dez:12};
+  for(let i=0;i<linhas.length;i++){const l=(linhas[i]||'').replace(/\u00a0/g,' ');
+    let dm=l.match(/\b(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\b/);let mm2=!dm&&l.match(/\b(\d{1,2})\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\.?(?:\s+(\d{4}))?/i);
+    if(dm){let y=dm[3]?(dm[3].length===2?'20'+dm[3]:dm[3]):ano;dataAtual=`${y}-${dm[2]}-${dm[1]}`}
+    else if(mm2){dataAtual=`${mm2[3]||ano}-${String(MES[mm2[2].toLowerCase()]).padStart(2,'0')}-${mm2[1].padStart(2,'0')}`}
+    const am=[...l.matchAll(/(-|\+)?\s?(?:R\$\s?)?(\d{1,3}(?:\.\d{3})*,\d{2})\s?([CD])?\b/g)];if(!am.length||!dataAtual)continue;
+    let desc=l;if(!FQ_CRED.test(desc)&&i+1<linhas.length&&FQ_CRED.test(linhas[i-1]||''))desc=(linhas[i-1]||'')+'  '+l;
+    const a=am[0];const v=parseVal(a[2]);const neg=a[1]==='-'||a[3]==='D';const cred=FQ_CRED.test(desc)||a[3]==='C'||a[1]==='+';
+    if(neg||!cred||FQ_DEB.test(desc.replace(FQ_CRED,''))&&!FQ_CRED.test(desc))continue;
+    if(/saldo|total\s+de|total\s+entradas|total\s+sa[íi]das|resumo/i.test(l))continue;
+    let nome=fqNome(desc.replace(/\b(\d{2})\/(\d{2})(\/\d{2,4})?\b/,''));if(!nome&&i+1<linhas.length&&!/\d,\d{2}/.test(linhas[i+1]||''))nome=fqNome(linhas[i+1]);
+    const forma=/pix/i.test(desc)?'Pix':/dep[óo]sito/i.test(desc)?'Dinheiro':'Transferência';
+    const dup=(S.fq.doa||[]).some(x=>x.d===dataAtual&&Math.abs(+x.v-v)<0.01);
+    out.push({d:dataAtual,v,nome:nome||'Anônimo',forma,raw:desc.trim().slice(0,140),ok:!dup&&!ign.has(norm(nome)),dup,ign:ign.has(norm(nome))})}
+  return out}
+function abrirFqImp(){const ano=/^\d{4}$/.test(fqAno())?fqAno():String(new Date().getFullYear());
+  fqSheet(`<div class="grab"></div><h3>📥 Importar extrato<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <p class="hint">Escolha o extrato da conta (PDF, Excel .xlsx, CSV ou OFX) ou cole o texto copiado do app do banco. O app separa as <b>entradas</b> (Pix e transferências recebidas, depósitos) e você confirma quais são doações.</p>
+  <div class="fld"><label>Arquivo do extrato</label><input class="inp" type="file" id="fqimpf"></div>
+  <div class="fld"><label>…ou cole o texto aqui</label><textarea class="inp" id="fqimpt" rows="5" placeholder="03/12  Pix recebido  Maria Souza  150,00"></textarea></div>
+  <div class="fld"><label>Ano das datas sem ano</label><input class="inp" id="fqimpano" inputmode="numeric" value="${ano}" style="max-width:120px"></div>
+  <div class="actions"><button class="btn" data-act="fqimpgo">Analisar extrato</button></div>`)}
+async function fqImpAnalisar(b){const f=(document.getElementById('fqimpf').files||[])[0];const txt=document.getElementById('fqimpt').value;const ano=(document.getElementById('fqimpano').value||'').trim()||String(new Date().getFullYear());
+  b.disabled=true;b.textContent='Lendo…';let linhas=[];
+  try{if(f)linhas=await lerExtratoArquivo(f);if(txt.trim())linhas=linhas.concat(txt.split(/\r?\n/))}
+  catch(e){console.error(e);b.disabled=false;b.textContent='Analisar extrato';toast(String(e.message)==='xls'?'Arquivo .xls antigo: salve como .xlsx ou CSV, ou use o PDF.':'Não consegui ler esse arquivo. Tente o PDF ou cole o texto.');return}
+  if(!linhas.length){b.disabled=false;b.textContent='Analisar extrato';toast('Escolha um arquivo ou cole o texto');return}
+  S.fqImp=fqAnalisar(linhas,ano);fqImpLista()}
+function fqImpLista(){const L=S.fqImp||[];const n=L.filter(x=>x.ok).length;
+  fqSheet(`<div class="grab"></div><h3>📥 Entradas encontradas<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <p class="hint">${L.length?`${L.length} entrada${L.length>1?'s':''}. Marque as que são <b>doações</b> e confira o nome. Repetidas (mesma data e valor já cadastrados) vêm desmarcadas.`:'Nenhuma entrada (crédito) encontrada. Tente outro formato do extrato ou cole o texto.'}</p>
+  <div class="list">${L.map((x,i)=>`<div class="it" style="flex-wrap:wrap;gap:6px;${x.ok?'':'opacity:.6'}"><input type="checkbox" data-act="fqimpck" data-i="${i}" ${x.ok?'checked':''} style="width:22px;height:22px;accent-color:var(--acc);flex:0 0 auto">
+    <div style="flex:1;min-width:0"><input class="inp fqimpn" data-i="${i}" value="${esc(x.nome)}" style="padding:7px 8px;font-weight:700"><small style="display:block;color:var(--ink2);margin-top:3px">${x.d.split('-').reverse().join('/')} · ${x.forma}${x.dup?' · <b>já cadastrada?</b>':''}${x.ign?' · ignorado':''}<br><span style="opacity:.75">${esc(x.raw)}</span></small></div>
+    <div style="text-align:right"><b>${brl(x.v)}</b><br><button class="btn light sm" data-act="fqimpign" data-i="${i}" style="padding:4px 8px;margin-top:4px;font-size:11px">Nunca é doação</button></div></div>`).join('')}</div>
+  <div class="actions"><button class="btn light" data-act="fqimp">Voltar</button><button class="btn" data-act="fqimpsave" ${n?'':'disabled'}>Importar ${n} doaç${n===1?'ão':'ões'}</button></div>`)}
+function fqImpSync(){document.querySelectorAll('.fqimpn').forEach(e=>{const x=S.fqImp[+e.dataset.i];if(x)x.nome=e.value})}
+async function fqImpSalvar(){fqImpSync();const L=(S.fqImp||[]).filter(x=>x.ok);let n=0;
+  try{for(const x of L){await S.db.collection('fq_doa').add({d:x.d,v:Math.round(x.v*100)/100,doador:(x.nome||'').trim()||'Anônimo',forma:x.forma,acao:'',obs:'importado do extrato',by:S.me||'',at:Date.now()});n++}
+    S.fqImp=null;closeSheet();if(/^\d{4}$/.test(L[0]&&L[0].d.slice(0,4)))S.fqAno=L[0].d.slice(0,4);S.fqTab='doa';render();toast(`${n} doaç${n===1?'ão importada':'ões importadas'} ✓`)}catch(e){dbErr(e)}}
+async function fqImpIgnorar(i){fqImpSync();const x=S.fqImp[i];if(!x)return;const ig=new Set((S.fqCfg&&S.fqCfg.ignorar)||[]);ig.add(x.nome);
+  S.fqCfg={...(S.fqCfg||{}),ignorar:[...ig]};for(const y of S.fqImp)if(norm(y.nome)===norm(x.nome)){y.ok=false;y.ign=true}fqImpLista();
+  try{await S.db.doc('cfg/fq').set(S.fqCfg);toast(`"${x.nome}" não será mais sugerido`)}catch(e){dbErr(e)}}
 
 function finChips(){const w=S.fw;return `<div class="seg" style="margin-bottom:12px;grid-template-columns:1fr 1fr 1fr">${[['dai','Dai'],['alex','Alex'],['all','Juntos']].map(([k,t])=>`<button class="${w===k?'on':''}" data-act="fw" data-w="${k}">${t}</button>`).join('')}</div>`}
 function viewFin(){
@@ -1885,6 +1976,11 @@ document.addEventListener('click',async ev=>{
     case 'fqdel':fqExcluir(b);break;
     case 'fqrel':abrirFqRel(b.dataset.doador);break;
     case 'fqrelgo':gerarFqRel();break;
+    case 'fqimp':abrirFqImp();break;
+    case 'fqimpgo':fqImpAnalisar(b);break;
+    case 'fqimpck':fqImpSync();S.fqImp[+b.dataset.i].ok=b.checked;fqImpLista();break;
+    case 'fqimpign':fqImpIgnorar(+b.dataset.i);break;
+    case 'fqimpsave':fqImpSalvar();break;
     case 'fqrelfechar':{const ov=document.getElementById('fqrelov');if(ov)ov.style.display='none';break}
     case 'fqrelprint':window.print();break;
     case 'fqrelcopy':navigator.clipboard.writeText(S.fqRelTxt||'').then(()=>toast('Texto copiado ✓ — cole no WhatsApp'),()=>toast('Não consegui copiar'));break;
