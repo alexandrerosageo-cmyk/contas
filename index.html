@@ -200,7 +200,7 @@ const FIXAS_PADRAO=[
   {nome:'Luz (CEEE)',t:'CEEE',dia:26,v:350,cd:.5,chaves:'ceee,luz'},
 ];
 /* ===================== estado ===================== */
-const S={fins:{dai:{cfg:null,meses:{}},alex:{cfg:null,meses:{}}},fin:null,fw:null,alu:{cfg:null,meses:{}},db:null,user:null,uid:null,me:null,hist:{},tx:[],pend:[],cfg:null,mes:ym(new Date()),tab:'mes',loaded:{hist:false,tx:false},local:false,ro:false,queueHash:null};
+const S={fins:{dai:{cfg:null,meses:{}},alex:{cfg:null,meses:{}}},fin:null,fw:null,alu:{cfg:null,meses:{}},fq:{doa:[],acao:[],custo:[]},db:null,user:null,uid:null,me:null,hist:{},tx:[],pend:[],cfg:null,mes:ym(new Date()),tab:'mes',loaded:{hist:false,tx:false},local:false,ro:false,queueHash:null};
 let IDX=null; // índice de sugestões
 /* ===================== utils ===================== */
 function ym(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
@@ -371,6 +371,7 @@ async function startData(){
     unsubs.push(db.doc(finCfgW(w)).onSnapshot(x=>{S.fins[w].cfg=x.exists?x.data():null;render()},()=>{}));
   }
   unsubs.push(db.collection('alu').onSnapshot(x=>{const o={};x.docs.forEach(d=>o[d.id]=d.data());S.alu.meses=o;render()},()=>{}));
+  for(const k of ['doa','acao','custo'])unsubs.push(db.collection('fq_'+k).onSnapshot(x=>{S.fq[k]=x.docs.map(d=>({...d.data(),_id:d.id}));if(S.tab==='fq')render()},()=>{}));
   unsubs.push(db.doc('cfg/alu').onSnapshot(x=>{S.alu.cfg=x.exists?x.data():null;render()},()=>{}));
   unsubs.push(db.doc('cfg/main').onSnapshot(x=>{S.cfg=x.exists?x.data():null;dataChanged()},()=>{}));
   if(!S.me)askMe();
@@ -405,7 +406,8 @@ async function logout(){try{lsSet('cc_me',null);await S.auth.au.signOut(S.auth.a
 function snapshotDocs(){
   const o={};for(const [m,d] of Object.entries(S.hist))o['hist/'+m]=d;for(const t of S.tx){const {_id,...d}=t;o['tx/'+_id]=d}for(const p of S.pend){const {_id,...d}=p;o['pend/'+_id]=d}
   if(S.cfg)o['cfg/main']=S.cfg;for(const w of FIN_WS){const W=S.fins[w];if(W.cfg)o[finCfgW(w)]=W.cfg;for(const [m,d] of Object.entries(W.meses))o[finColW(w)+'/'+m]=d}
-  if(S.alu.cfg)o['cfg/alu']=S.alu.cfg;for(const [k,d] of Object.entries(S.alu.meses))o['alu/'+k]=d;return o}
+  if(S.alu.cfg)o['cfg/alu']=S.alu.cfg;for(const [k,d] of Object.entries(S.alu.meses))o['alu/'+k]=d;
+  for(const k of ['doa','acao','custo'])for(const x of (S.fq[k]||[])){const {_id,...d}=x;o['fq_'+k+'/'+_id]=d}return o}
 function baixarArquivo(blob,nome){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nome;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 function baixarJSON(){const b=new Blob([JSON.stringify({backup:snapshotDocs(),geradoEm:new Date().toISOString()})],{type:'application/json'});baixarArquivo(b,'contas-casa-backup-'+today()+'.json');toast('Cópia completa baixada ✓')}
 /* gerador de .xlsx próprio (zip sem compressão), sem depender de internet */
@@ -511,7 +513,7 @@ window.addEventListener('hashchange',maybeHash);
 function render(){
   const meBtn=document.getElementById('meBtn');
   meBtn.innerHTML=S.me?`<i style="background:${cor(S.me)}"></i>${esc(S.me)}`:'<i style="background:#ccc"></i>Quem é você?';
-  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab||(S.tab==='busca'&&b.dataset.tab==='mes')||(S.tab==='fincfg'&&b.dataset.tab==='fin')||(S.tab==='alucfg'&&b.dataset.tab==='alu')||(S.tab==='lugares'&&b.dataset.tab==='ajustes')));
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab||(S.tab==='busca'&&b.dataset.tab==='mes')||((S.tab==='fincfg'||S.tab==='fq')&&b.dataset.tab==='fin')||(S.tab==='alucfg'&&b.dataset.tab==='alu')||(S.tab==='lugares'&&b.dataset.tab==='ajustes')));
   atualizaBadgeAc();
   document.getElementById('fab').style.display=(S.tab==='mes'||S.tab==='analise')?'':'none';
   const v=document.getElementById('view');
@@ -533,6 +535,7 @@ function render(){
   else if(S.tab==='fin')v.innerHTML=viewFin();
   else if(S.tab==='fincfg'){setW(S.fw==='all'?'dai':S.fw);v.innerHTML=viewFinCfg()}
   else if(S.tab==='alu')v.innerHTML=viewAlu();
+  else if(S.tab==='fq')v.innerHTML=viewFq();
   else if(S.tab==='alucfg')v.innerHTML=viewAluCfg();
   else if(S.tab==='lugares'){v.innerHTML=viewLugares();const q=document.getElementById('lq');if(q){q.oninput=()=>{S.lq=q.value;const pos=q.selectionStart;render();const n=document.getElementById('lq');n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}}
   else v.innerHTML=viewAjustes();
@@ -1224,11 +1227,132 @@ async function divToggle(m){const id=S.fdivId;const W=S.fdivW;setW(W);const it=f
   const sc=document.querySelector('#sheet .list');const top=sc?document.getElementById('sheet').scrollTop:0;render();abrirDiv(id);document.getElementById('sheet').scrollTop=top;
   try{await S.db.doc(finColW(W)+'/'+m).set(d)}catch(e){dbErr(e)}}
 function finHorizonte(){let h=addMes(ym(new Date()),36);for(const k of Object.keys(S.fin.meses))if(k>h)h=k;for(const i of fcfg().itens)if(i.ate&&i.ate>h)h=i.ate;return h}
+/* ===================== Fome de Quê? (projeto social da Dai) ===================== */
+const FQ_FORMAS=['Pix','Dinheiro','Transferência','Itens/alimentos'];
+const FQ_CATS=[['Alimentos','🥫'],['Transporte','🚗'],['Materiais','📦'],['Presentes/brinquedos','🎁'],['Estrutura/aluguel','🏕️'],['Outros','•']];
+function fqAno(){return S.fqAno||String(new Date().getFullYear())}
+function fqIn(d){const a=fqAno();return a==='tudo'||(d||'').startsWith(a)}
+function fqDados(){const F=S.fq||{doa:[],acao:[],custo:[]};
+  const doa=F.doa.filter(x=>fqIn(x.d)).sort((a,b)=>b.d.localeCompare(a.d));
+  const acao=F.acao.filter(x=>fqIn(x.d)).sort((a,b)=>b.d.localeCompare(a.d));
+  const custo=F.custo.filter(x=>fqIn(x.d)).sort((a,b)=>b.d.localeCompare(a.d));
+  const arr=doa.reduce((a,x)=>a+(+x.v||0),0),gasto=custo.reduce((a,x)=>a+(+x.v||0),0);
+  const pessoas=acao.reduce((a,x)=>a+(+x.pessoas||0),0);
+  const doadores={};for(const x of doa){const k=(x.doador||'Anônimo').trim();const o=doadores[k]=doadores[k]||{nome:k,tot:0,n:0,ult:''};o.tot+=+x.v||0;o.n++;if(x.d>o.ult)o.ult=x.d}
+  // saldo em caixa considera todo o histórico até o fim do período
+  const lim=fqAno()==='tudo'?'9999':fqAno()+'-12-31';
+  const caixa=F.doa.filter(x=>x.d<=lim).reduce((a,x)=>a+(+x.v||0),0)-F.custo.filter(x=>x.d<=lim).reduce((a,x)=>a+(+x.v||0),0);
+  return {doa,acao,custo,arr,gasto,pessoas,doadores:Object.values(doadores).sort((a,b)=>b.tot-a.tot),caixa}}
+function fqCustoAcao(id){return (S.fq.custo||[]).filter(c=>c.acao===id).reduce((a,c)=>a+(+c.v||0),0)}
+function fqAnos(){const s=new Set([String(new Date().getFullYear())]);for(const k of ['doa','acao','custo'])for(const x of (S.fq[k]||[]))if(x.d)s.add(x.d.slice(0,4));return [...s].sort().reverse()}
+function viewFq(){
+  const D=fqDados();const t=S.fqTab||'resumo';const A=fqAno();
+  let h=`<div class="mnav"><button data-act="tab" data-t="fin">‹</button><b style="font-size:20px;text-transform:none">🍲 Fome de Quê?</b><span style="width:40px"></span></div>
+  <div class="chips scroll" style="margin-bottom:10px">${[...fqAnos(),'tudo'].map(a=>`<button class="chip ${a===A?'on':''}" data-act="fqano" data-a="${a}">${a==='tudo'?'Todo o período':a}</button>`).join('')}</div>
+  <div class="hero" style="padding:16px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    <div><small style="opacity:.75">Arrecadado</small><div style="font-size:22px;font-weight:800">${brl(D.arr)}</div></div>
+    <div><small style="opacity:.75">Investido nas ações</small><div style="font-size:22px;font-weight:800">${brl(D.gasto)}</div></div>
+    <div><small style="opacity:.75">Saldo em caixa</small><div style="font-size:18px;font-weight:800">${brl(D.caixa)}</div></div>
+    <div><small style="opacity:.75">Ações · pessoas atendidas</small><div style="font-size:18px;font-weight:800">${D.acao.length} · ${D.pessoas.toLocaleString('pt-BR')}</div></div></div></div>
+  <div class="seg" style="margin:12px 0;grid-template-columns:repeat(4,1fr)">${[['resumo','Resumo'],['doa','Doações'],['acao','Ações'],['doad','Doadores']].map(([k,l])=>`<button class="${t===k?'on':''}" data-act="fqtab" data-t="${k}">${l}</button>`).join('')}</div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px"><button class="btn sm" data-act="fqdoa">+ Doação</button><button class="btn sm" data-act="fqacao">+ Ação</button><button class="btn light sm" data-act="fqcusto">+ Custo</button><button class="btn light sm" data-act="fqrel">📄 Relatório</button></div>`;
+  const linhaDoa=x=>`<button class="it" data-act="fqdoa" data-id="${esc(x._id)}"><div class="ic">💚</div><div class="x"><b>${esc(x.doador||'Anônimo')}</b><small>${dLabel(x.d)} · ${esc(x.forma||'')}${x.acao?' · para '+esc((S.fq.acao.find(a=>a._id===x.acao)||{}).nome||'ação'):''}${x.obs?' · '+esc(x.obs):''}</small></div><div class="v">${brl(x.v)}</div></button>`;
+  const linhaAcao=x=>`<button class="it" data-act="fqver" data-id="${esc(x._id)}"><div class="ic">🍲</div><div class="x"><b>${esc(x.nome)}</b><small>${dLabel(x.d)}${x.local?' · '+esc(x.local):''}${x.pessoas?' · '+x.pessoas+' pessoas':''}</small></div><div class="v">${brl(fqCustoAcao(x._id))}</div></button>`;
+  if(t==='resumo'){
+    const porCat={};for(const c of D.custo)porCat[c.cat||'Outros']=(porCat[c.cat||'Outros']||0)+(+c.v||0);
+    h+=`<div class="sec"><h2>Últimas ações</h2><span>${D.acao.length}</span></div><div class="list">${D.acao.slice(0,5).map(linhaAcao).join('')||'<div class="empty">Nenhuma ação cadastrada.</div>'}</div>
+    <div class="sec"><h2>Custos por tipo</h2><span>${brl(D.gasto)}</span></div><div class="card" style="padding:12px">${Object.entries(porCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid #f2f0ea"><span>${(FQ_CATS.find(c=>c[0]===k)||['','•'])[1]} ${esc(k)}</span><b>${brl(v)}</b></div>`).join('')||'<div class="empty">Sem custos lançados.</div>'}</div>
+    <div class="sec"><h2>Últimas doações</h2><span>${D.doa.length}</span></div><div class="list">${D.doa.slice(0,5).map(linhaDoa).join('')||'<div class="empty">Nenhuma doação cadastrada.</div>'}</div>`}
+  if(t==='doa')h+=`<div class="list">${D.doa.map(linhaDoa).join('')||'<div class="empty">Nenhuma doação no período.</div>'}</div>`;
+  if(t==='acao')h+=`<div class="list">${D.acao.map(linhaAcao).join('')||'<div class="empty">Nenhuma ação no período.</div>'}</div>${(()=>{const g=D.custo.filter(c=>!c.acao);return g.length?`<div class="sec"><h2>Custos gerais (sem ação)</h2><span>${brl(g.reduce((a,c)=>a+(+c.v||0),0))}</span></div><div class="list">${g.map(c=>`<button class="it" data-act="fqcusto" data-id="${esc(c._id)}"><div class="ic">${(FQ_CATS.find(k=>k[0]===c.cat)||['','•'])[1]}</div><div class="x"><b>${esc(c.desc)}</b><small>${dLabel(c.d)} · ${esc(c.cat||'Outros')}</small></div><div class="v">${brl(c.v)}</div></button>`).join('')}</div>`:''})()}`;
+  if(t==='doad')h+=`<div class="list">${D.doadores.map(o=>`<button class="it" data-act="fqrel" data-doador="${esc(o.nome)}"><div class="ic">🤝</div><div class="x"><b>${esc(o.nome)}</b><small>${o.n} doaç${o.n>1?'ões':'ão'} · última ${dLabel(o.ult)} · toque para o relatório</small></div><div class="v">${brl(o.tot)}</div></button>`).join('')||'<div class="empty">Nenhum doador no período.</div>'}</div>`;
+  return h}
+function fqSheet(html){const sh=document.getElementById('sheet');sh.innerHTML=html;document.getElementById('scrim').classList.add('on');sh.classList.add('on')}
+function fqOptAcoes(sel){return `<option value="">— nenhuma —</option>`+(S.fq.acao||[]).slice().sort((a,b)=>b.d.localeCompare(a.d)).map(a=>`<option value="${esc(a._id)}" ${a._id===sel?'selected':''}>${esc(a.nome)} (${a.d.split('-').reverse().join('/')})</option>`).join('')}
+function abrirFqDoa(id){const x=id?S.fq.doa.find(k=>k._id===id):null;S.fqEd={k:'doa',id:id||null,forma:x?x.forma:'Pix'};
+  const nomes=[...new Set(S.fq.doa.map(k=>k.doador).filter(Boolean))].sort();
+  fqSheet(`<div class="grab"></div><h3>${x?'Editar doação':'Nova doação'}<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <div class="amt"><span>R$</span><input id="fqv" inputmode="decimal" value="${x?(+x.v).toFixed(2).replace('.',','):''}" placeholder="0,00"></div>
+  <div class="fld"><label>Doador</label><input class="inp" id="fqdoador" list="fqnomes" value="${esc(x?x.doador:'')}" placeholder="Nome (ou Anônimo)" autocomplete="off"><datalist id="fqnomes">${nomes.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
+  <div class="fld"><label>Forma</label><div class="chips">${FQ_FORMAS.map(f=>`<button class="chip ${S.fqEd.forma===f?'on':''}" data-act="fqforma" data-f="${f}">${f}</button>`).join('')}</div><div class="hint">Em itens/alimentos, coloque o valor estimado (ou 0) e descreva em Observação.</div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="fld"><label>Data</label><input class="inp" type="date" id="fqd" value="${x?x.d:today()}" style="min-width:0"></div><div class="fld"><label>Para a ação (opcional)</label><select class="inp" id="fqacaosel" style="min-width:0">${fqOptAcoes(x&&x.acao)}</select></div></div>
+  <div class="fld"><label>Observação</label><input class="inp" id="fqobs" value="${esc(x&&x.obs||'')}" placeholder="Ex.: 20 kg de arroz"></div>
+  <div class="actions">${x?'<button class="btn bad" data-act="fqdel">Excluir</button>':''}<button class="btn" data-act="fqsave">Salvar</button></div>`)}
+function abrirFqAcao(id){const x=id?S.fq.acao.find(k=>k._id===id):null;S.fqEd={k:'acao',id:id||null};
+  fqSheet(`<div class="grab"></div><h3>${x?'Editar ação':'Nova ação'}<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <div class="fld"><label>Nome da ação</label><input class="inp" id="fqnome" value="${esc(x?x.nome:'')}" placeholder="Ex.: Dia das Crianças na Vila"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="fld"><label>Data</label><input class="inp" type="date" id="fqd" value="${x?x.d:today()}" style="min-width:0"></div><div class="fld"><label>Pessoas atendidas</label><input class="inp" id="fqpes" inputmode="numeric" value="${x&&x.pessoas||''}" placeholder="0" style="min-width:0"></div></div>
+  <div class="fld"><label>Local</label><input class="inp" id="fqlocal" value="${esc(x&&x.local||'')}" placeholder="Bairro, comunidade, instituição"></div>
+  <div class="fld"><label>O que foi feito</label><textarea class="inp" id="fqdesc" rows="3" placeholder="Ex.: 150 marmitas, distribuição de brinquedos…">${esc(x&&x.desc||'')}</textarea></div>
+  <div class="actions">${x?'<button class="btn bad" data-act="fqdel">Excluir</button>':''}<button class="btn" data-act="fqsave">Salvar</button></div>`)}
+function abrirFqCusto(id,acao){const x=id?S.fq.custo.find(k=>k._id===id):null;S.fqEd={k:'custo',id:id||null,cat:x?x.cat:'Alimentos'};
+  fqSheet(`<div class="grab"></div><h3>${x?'Editar custo':'Novo custo'}<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <div class="amt"><span>R$</span><input id="fqv" inputmode="decimal" value="${x?(+x.v).toFixed(2).replace('.',','):''}" placeholder="0,00"></div>
+  <div class="fld"><label>Descrição</label><input class="inp" id="fqdescc" value="${esc(x?x.desc:'')}" placeholder="Ex.: Mercado — arroz, feijão, carne"></div>
+  <div class="fld"><label>Tipo</label><div class="chips">${FQ_CATS.map(([c,e])=>`<button class="chip ${S.fqEd.cat===c?'on':''}" data-act="fqcat" data-c="${c}">${e} ${c}</button>`).join('')}</div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="fld"><label>Data</label><input class="inp" type="date" id="fqd" value="${x?x.d:today()}" style="min-width:0"></div><div class="fld"><label>Ação</label><select class="inp" id="fqacaosel" style="min-width:0">${fqOptAcoes(x?x.acao:acao)}</select></div></div>
+  <div class="actions">${x?'<button class="btn bad" data-act="fqdel">Excluir</button>':''}<button class="btn" data-act="fqsave">Salvar</button></div>`)}
+function abrirFqVer(id){const a=S.fq.acao.find(k=>k._id===id);if(!a)return;const cs=S.fq.custo.filter(c=>c.acao===id).sort((x,y)=>x.d.localeCompare(y.d));const ds=S.fq.doa.filter(d=>d.acao===id);
+  const tot=cs.reduce((s,c)=>s+(+c.v||0),0);
+  fqSheet(`<div class="grab"></div><h3>🍲 ${esc(a.nome)}<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <p class="hint">${dLabel(a.d)}${a.local?' · '+esc(a.local):''}${a.pessoas?' · <b>'+a.pessoas+' pessoas atendidas</b>':''}${tot&&a.pessoas?' · '+brl(tot/a.pessoas)+' por pessoa':''}</p>
+  ${a.desc?`<p style="margin:0 0 10px">${esc(a.desc)}</p>`:''}
+  <div class="sec" style="margin-top:4px"><h2>Custos</h2><span>${brl(tot)}</span></div>
+  <div class="list">${cs.map(c=>`<button class="it" data-act="fqcusto" data-id="${esc(c._id)}"><div class="ic">${(FQ_CATS.find(k=>k[0]===c.cat)||['','•'])[1]}</div><div class="x"><b>${esc(c.desc)}</b><small>${dLabel(c.d)} · ${esc(c.cat||'Outros')}</small></div><div class="v">${brl(c.v)}</div></button>`).join('')||'<div class="empty">Nenhum custo ainda.</div>'}</div>
+  ${ds.length?`<div class="sec"><h2>Doações para esta ação</h2><span>${brl(ds.reduce((s,d)=>s+(+d.v||0),0))}</span></div><div class="list">${ds.map(d=>`<div class="it"><div class="ic">💚</div><div class="x"><b>${esc(d.doador||'Anônimo')}</b><small>${dLabel(d.d)}</small></div><div class="v">${brl(d.v)}</div></div>`).join('')}</div>`:''}
+  <div class="actions"><button class="btn light" data-act="fqacao" data-id="${esc(id)}">Editar ação</button><button class="btn" data-act="fqcusto" data-acao="${esc(id)}">+ Custo</button></div>`)}
+async function fqSalvar(){const E=S.fqEd;if(!E)return;const g=i=>(document.getElementById(i)||{}).value||'';let data;
+  const d=g('fqd')||today();
+  if(E.k==='doa'){const v=parseVal(g('fqv'));if(isNaN(v)||v<0){toast('Informe o valor (pode ser 0 para itens)');return}data={d,v:Math.round(v*100)/100,doador:g('fqdoador').trim()||'Anônimo',forma:E.forma||'',acao:g('fqacaosel')||'',obs:g('fqobs').trim()}}
+  if(E.k==='acao'){const nome=g('fqnome').trim();if(!nome){toast('Dê um nome para a ação');return}data={d,nome,pessoas:parseInt(g('fqpes'))||0,local:g('fqlocal').trim(),desc:g('fqdesc').trim()}}
+  if(E.k==='custo'){const v=parseVal(g('fqv'));if(isNaN(v)||v<=0){toast('Informe o valor');return}const desc=g('fqdescc').trim();if(!desc){toast('Descreva o custo');return}data={d,v:Math.round(v*100)/100,desc,cat:E.cat||'Outros',acao:g('fqacaosel')||''}}
+  data.by=S.me||'';data.at=Date.now();const col='fq_'+E.k;
+  try{if(E.id)await S.db.collection(col).doc(E.id).set(data);else await S.db.collection(col).add(data);
+    closeSheet();toast('Salvo ✓');if(E.k==='custo'&&data.acao){render();abrirFqVer(data.acao)}else render()}catch(e){dbErr(e)}}
+async function fqExcluir(b){const E=S.fqEd;if(!E||!E.id)return;if(!b.dataset.c){b.dataset.c=1;b.textContent=E.k==='acao'?'Confirmar (custos ficam sem ação)':'Confirmar';return}
+  try{await S.db.collection('fq_'+E.k).doc(E.id).delete();if(E.k==='acao'){for(const c of S.fq.custo.filter(c=>c.acao===E.id)){const {_id,...d}=c;await S.db.collection('fq_custo').doc(_id).set({...d,acao:''})}}
+    closeSheet();toast('Excluído');render()}catch(e){dbErr(e)}}
+function abrirFqRel(doador){S.fqRel={doador:doador||'',ano:fqAno(),nomes:true};
+  const anos=[...fqAnos(),'tudo'];const D=fqDados();
+  fqSheet(`<div class="grab"></div><h3>📄 Relatório para doadores<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="fld"><label>Período</label><select class="inp" id="fqrano" style="min-width:0">${anos.map(a=>`<option value="${a}" ${a===fqAno()?'selected':''}>${a==='tudo'?'Todo o período':a}</option>`).join('')}</select></div>
+   <div class="fld"><label>Para</label><select class="inp" id="fqrdoad" style="min-width:0"><option value="">Todos os doadores (geral)</option>${[...new Set(S.fq.doa.map(x=>x.doador||'Anônimo'))].sort().map(n=>`<option ${n===doador?'selected':''}>${esc(n)}</option>`).join('')}</select></div></div>
+  <label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="fqrnomes" checked style="width:20px;height:20px;accent-color:var(--acc)"> Mostrar nomes e valores de cada doador (no relatório geral)</label>
+  <div class="actions"><button class="btn" data-act="fqrelgo">Gerar relatório</button></div>`)}
+function fqRelHTML(ano,doador,nomes){const old=S.fqAno;S.fqAno=ano;const D=fqDados();S.fqAno=old;
+  const per=ano==='tudo'?'todo o período':ano;const dd=x=>x.split('-').reverse().join('/');
+  const minhas=doador?D.doa.filter(x=>(x.doador||'Anônimo')===doador).slice().reverse():[];
+  const porCat={};for(const c of D.custo)porCat[c.cat||'Outros']=(porCat[c.cat||'Outros']||0)+(+c.v||0);
+  let h=`<div style="text-align:center;margin-bottom:18px"><div style="font-size:40px">🍲</div><h1 style="margin:4px 0;font-size:26px">Fome de Quê?</h1><div style="color:#666">Prestação de contas · ${esc(per)}</div></div>`;
+  if(doador)h+=`<p style="font-size:16px">Olá, <b>${esc(doador)}</b>! Obrigada por fazer parte do Fome de Quê?. Aqui está o que a sua ajuda e a de todos os doadores tornou possível.</p>
+    <h2>Suas doações</h2><table>${minhas.map(x=>`<tr><td>${dd(x.d)}</td><td>${esc(x.forma||'')}${x.obs?' — '+esc(x.obs):''}${x.acao?' · para '+esc((S.fq.acao.find(a=>a._id===x.acao)||{}).nome||''):''}</td><td class="r">${brl(x.v)}</td></tr>`).join('')}<tr class="t"><td colspan="2">Total doado</td><td class="r">${brl(minhas.reduce((a,x)=>a+(+x.v||0),0))}</td></tr></table>`;
+  h+=`<h2>Resumo do projeto</h2><div class="kp"><div><small>Arrecadado</small><b>${brl(D.arr)}</b></div><div><small>Investido nas ações</small><b>${brl(D.gasto)}</b></div><div><small>Ações realizadas</small><b>${D.acao.length}</b></div><div><small>Pessoas atendidas</small><b>${D.pessoas.toLocaleString('pt-BR')}</b></div></div>
+  <p style="color:#555">Saldo em caixa ao fim do período: <b>${brl(D.caixa)}</b>.</p>
+  <h2>Ações realizadas</h2><table><tr class="h"><td>Data</td><td>Ação</td><td class="r">Pessoas</td><td class="r">Custo</td></tr>${D.acao.slice().reverse().map(a=>`<tr><td>${dd(a.d)}</td><td><b>${esc(a.nome)}</b>${a.local?' · '+esc(a.local):''}${a.desc?`<br><small>${esc(a.desc)}</small>`:''}</td><td class="r">${a.pessoas||'—'}</td><td class="r">${brl(fqCustoAcao(a._id))}</td></tr>`).join('')||'<tr><td colspan="4">Nenhuma ação no período.</td></tr>'}</table>
+  <h2>Para onde foi o dinheiro</h2><table>${Object.entries(porCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="r">${brl(v)}</td><td class="r">${D.gasto?Math.round(v/D.gasto*100):0}%</td></tr>`).join('')||'<tr><td>Sem custos no período.</td></tr>'}</table>`;
+  if(!doador&&nomes)h+=`<h2>Doadores</h2><table>${D.doadores.map(o=>`<tr><td>${esc(o.nome)}</td><td class="r">${o.n}×</td><td class="r">${brl(o.tot)}</td></tr>`).join('')}</table>`;
+  if(!doador&&!nomes)h+=`<p>${D.doadores.length} doadores contribuíram neste período. Muito obrigada a cada um!</p>`;
+  h+=`<p style="margin-top:22px;color:#666;text-align:center">Fome de Quê? · relatório gerado em ${new Date().toLocaleDateString('pt-BR')}</p>`;
+  return h}
+function fqRelTexto(ano,doador,nomes){const old=S.fqAno;S.fqAno=ano;const D=fqDados();S.fqAno=old;const per=ano==='tudo'?'todo o período':ano;
+  let t=`🍲 *Fome de Quê?* — prestação de contas (${per})\n\n`;
+  if(doador){const m=D.doa.filter(x=>(x.doador||'Anônimo')===doador);t+=`Olá, ${doador}! Obrigada pela sua ajuda 💚\nSuas doações: ${brl(m.reduce((a,x)=>a+(+x.v||0),0))} (${m.length}×)\n\n`}
+  t+=`💰 Arrecadado: ${brl(D.arr)}\n🛒 Investido nas ações: ${brl(D.gasto)}\n🍲 Ações: ${D.acao.length}\n👥 Pessoas atendidas: ${D.pessoas.toLocaleString('pt-BR')}\n\n`;
+  t+=D.acao.slice().reverse().map(a=>`• ${a.d.split('-').reverse().join('/')} — ${a.nome}${a.pessoas?` (${a.pessoas} pessoas)`:''}: ${brl(fqCustoAcao(a._id))}`).join('\n');
+  if(!doador&&nomes&&D.doadores.length)t+=`\n\n💚 Doadores: `+D.doadores.map(o=>o.nome).join(', ');
+  return t}
+function gerarFqRel(){const ano=document.getElementById('fqrano').value,doador=document.getElementById('fqrdoad').value,nomes=document.getElementById('fqrnomes').checked;closeSheet();
+  S.fqRelTxt=fqRelTexto(ano,doador,nomes);let ov=document.getElementById('fqrelov');if(!ov){ov=document.createElement('div');ov.id='fqrelov';document.body.appendChild(ov)}
+  ov.innerHTML=`<style>#fqrelov{position:fixed;inset:0;z-index:9999;background:#fff;overflow:auto;color:#222;font-family:inherit}#fqrelov .bar{position:sticky;top:0;background:#f5f3ee;display:flex;gap:6px;padding:10px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid #e5e2da}#fqrelov .doc{max-width:720px;margin:0 auto;padding:20px}#fqrelov h2{font-size:17px;margin:22px 0 8px;color:#1f6b45}#fqrelov table{width:100%;border-collapse:collapse;font-size:14px}#fqrelov td{padding:7px 4px;border-top:1px solid #eee;vertical-align:top}#fqrelov .r{text-align:right;white-space:nowrap}#fqrelov tr.h td{font-weight:700;color:#666;font-size:12px}#fqrelov tr.t td{font-weight:800}#fqrelov .kp{display:grid;grid-template-columns:1fr 1fr;gap:8px}#fqrelov .kp div{background:#f3f7f4;border-radius:10px;padding:10px}#fqrelov .kp small{display:block;color:#666}#fqrelov .kp b{font-size:19px}
+  @media print{body>*:not(#fqrelov){display:none!important}#fqrelov{position:static}#fqrelov .bar{display:none}}</style>
+  <div class="bar"><button class="btn light sm" data-act="fqrelfechar">‹ Voltar</button><button class="btn sm" data-act="fqrelprint">Imprimir / PDF</button><button class="btn light sm" data-act="fqrelcopy">Copiar texto (WhatsApp)</button></div><div class="doc">${fqRelHTML(ano,doador,nomes)}</div>`;
+  ov.style.display='block'}
+
 function finChips(){const w=S.fw;return `<div class="seg" style="margin-bottom:12px;grid-template-columns:1fr 1fr 1fr">${[['dai','Dai'],['alex','Alex'],['all','Juntos']].map(([k,t])=>`<button class="${w===k?'on':''}" data-act="fw" data-w="${k}">${t}</button>`).join('')}</div>`}
 function viewFin(){
   if(!S.fw)S.fw=(S.me==='Alex'?'alex':'dai');
   if(S.fw==='all')return viewFinAll();
-  setW(S.fw);if(S.fw==='alex'&&!marcAuto&&marcFonte()&&S.fins.alex.cfg.marcChave){marcAuto=true;setTimeout(()=>marcPull(true),300)}return finChips()+viewFinW();
+  setW(S.fw);if(S.fw==='alex'&&!marcAuto&&marcFonte()&&S.fins.alex.cfg.marcChave){marcAuto=true;setTimeout(()=>marcPull(true),300)}return finChips()+(S.fw==='dai'?`<button class="card" data-act="tab" data-t="fq" style="all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;background:#fff7ec;border:1px solid #f1dcc0;border-radius:16px;padding:12px 14px;margin-bottom:12px;cursor:pointer"><span style="font-size:28px">🍲</span><span style="flex:1"><b>Fome de Quê?</b><br><small style="color:var(--ink2)">Projeto social · doações, ações e relatórios</small></span><b>›</b></button>`:'')+viewFinW();
 }
 function viewFinAll(){
   const m=S.fmes||(S.fmes=ym(new Date()));let h=finChips()+`<div class="mnav"><button data-act="fprev">‹</button><b>${mesLabel(m)}</b><button data-act="fnext">›</button></div>`;
@@ -1749,6 +1873,21 @@ document.addEventListener('click',async ev=>{
     case 'fcfgadd':{const d=readFinCfg();d[b.dataset.k].push(b.dataset.k==='fontes'?{id:'f'+Date.now(),nome:''}:{id:'i'+Date.now(),nome:'',tipo:'Cartão'});S.finDraft=d;render();break}
     case 'fcfgdel':{const d=readFinCfg();d[b.dataset.k].splice(+b.dataset.i,1);S.finDraft=d;render();break}
     case 'fechsave':fecharAno();break;
+    case 'fqano':S.fqAno=b.dataset.a;render();break;
+    case 'fqtab':S.fqTab=b.dataset.t;render();break;
+    case 'fqdoa':abrirFqDoa(b.dataset.id);break;
+    case 'fqacao':abrirFqAcao(b.dataset.id);break;
+    case 'fqcusto':abrirFqCusto(b.dataset.id,b.dataset.acao);break;
+    case 'fqver':abrirFqVer(b.dataset.id);break;
+    case 'fqforma':S.fqEd.forma=b.dataset.f;document.querySelectorAll('[data-act=fqforma]').forEach(x=>x.classList.toggle('on',x.dataset.f===S.fqEd.forma));break;
+    case 'fqcat':S.fqEd.cat=b.dataset.c;document.querySelectorAll('[data-act=fqcat]').forEach(x=>x.classList.toggle('on',x.dataset.c===S.fqEd.cat));break;
+    case 'fqsave':fqSalvar();break;
+    case 'fqdel':fqExcluir(b);break;
+    case 'fqrel':abrirFqRel(b.dataset.doador);break;
+    case 'fqrelgo':gerarFqRel();break;
+    case 'fqrelfechar':{const ov=document.getElementById('fqrelov');if(ov)ov.style.display='none';break}
+    case 'fqrelprint':window.print();break;
+    case 'fqrelcopy':navigator.clipboard.writeText(S.fqRelTxt||'').then(()=>toast('Texto copiado ✓ — cole no WhatsApp'),()=>toast('Não consegui copiar'));break;
     case 'fechcadd':document.getElementById('fechcs').insertAdjacentHTML('beforeend',fechContaRow());break;
     case 'fechdesf':if(!b.dataset.c){b.dataset.c=1;b.textContent='Confirmar';break}desfazerFech(b.dataset.m);break;
     case 'fcfgsave':salvarFinCfg();break;
