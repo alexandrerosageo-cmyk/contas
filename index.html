@@ -1483,20 +1483,31 @@ function motivoCond(it){const n=it.nome;if(/fundo de reserva/i.test(n))return 'F
   if(/chamada|extra/i.test(n))return 'Chamadas/taxas extras costumam bancar despesas extraordinárias, que são do proprietário (art. 22, X) — confira a finalidade na ata.';
   if(it.secao==='prop')return 'O próprio documento lista este item como extraordinário / do proprietário.';
   return 'Despesa extraordinária: em regra é do proprietário (art. 22, X).'}
-function aluDocSheet(modo){const im=imAtual();S.adocModo=modo;
+function aluDocSheet(modo){const im=imAtual();S.adocModo=modo;S.adocPaste=null;
   fqSheet(`<div class="grab"></div><h3>${modo==='cond'?'🏢 Conferir condomínio':'📄 Ler boleto do aluguel'}<button class="btn light sm" data-act="close">Fechar</button></h3>
   <p class="hint">${modo==='cond'?`Envie o boleto ou demonstrativo do <b>condomínio</b> (PDF, foto ou print da tela). O app separa o que é despesa <b>ordinária</b> (de vocês, inquilinos) e <b>extraordinária</b> (do proprietário) e compara com o condomínio cobrado no aluguel de ${mesLabel(S.amesA)}.`:`Envie o boleto ou demonstrativo da imobiliária (PDF, foto, print da tela, Excel ou texto). O app separa os valores (aluguel, condomínio, IPTU, taxas…) e monta a composição de ${mesLabel(S.amesA)} — você confere antes de salvar.`}</p>
+  <button class="btn" data-act="adocpaste" style="width:100%;margin-bottom:6px">📋 Colar print copiado</button>
+  <div id="adocprev" class="hint" style="text-align:center"></div>
+  <div class="hint" style="margin-bottom:8px">Copie o print (na miniatura do print: Copiar, ou nas Fotos: Compartilhar › Copiar) e toque no botão acima. Ou escolha abaixo em <b>Fototeca</b>.</div>
   <div class="fld"><label>Arquivo, foto ou print</label><input class="inp" type="file" id="adocf" accept="image/*,application/pdf,.pdf,.xlsx,.csv,.txt,.ofx"></div>
   <div class="fld"><label>…ou cole o texto</label><textarea class="inp" id="adoct" rows="4" placeholder="${modo==='cond'?'Água e esgoto 120,00\nFundo de reserva 45,00':'Aluguel 2.550,00\nCondomínio 767,52'}"></textarea></div>
   <div class="hint" id="adocst"></div>
   <div class="actions"><button class="btn" data-act="adocgo">Ler documento</button></div>`)}
-async function aluDocLer(b){const f=(document.getElementById('adocf').files||[])[0];const txt=document.getElementById('adoct').value;const st=t=>{const e=document.getElementById('adocst');if(e)e.textContent=t};
+async function aluDocLer(b){const f=(document.getElementById('adocf').files||[])[0]||S.adocPaste;const txt=document.getElementById('adoct').value;const st=t=>{const e=document.getElementById('adocst');if(e)e.textContent=t};
   b.disabled=true;b.textContent='Lendo…';let L=[];
   try{if(f)L=await lerDocLinhas(f,st);if(txt.trim())L=L.concat(txt.split(/\r?\n/))}catch(e){console.error(e);b.disabled=false;b.textContent='Ler documento';st('Não consegui ler: '+((e&&e.message)||e)+'. Tente um print (captura de tela) em vez de foto, um PDF, ou cole o texto.');toast('Não consegui ler esse arquivo.');return}
   if(!L.length){b.disabled=false;b.textContent='Ler documento';toast('Escolha um arquivo ou cole o texto');return}
   const r=docItens(L);if(S.adocModo==='cond'){for(const it of r.itens)it.quem=classCond(it)}S.adoc=r;
   if(!r.itens.length){b.disabled=false;b.textContent='Ler documento';st('Não encontrei valores nesse documento. Se for foto, tente um print mais nítido, ou cole o texto.');return}
   S.adocModo==='cond'?condLista():aluDocLista()}
+function adocSetImg(blob){S.adocPaste=new File([blob],'print.'+((blob.type||'image/png').split('/')[1]||'png'),{type:blob.type||'image/png'});const pv=document.getElementById('adocprev');
+  if(pv)pv.innerHTML=`<img src="${URL.createObjectURL(blob)}" style="max-width:100%;max-height:180px;border-radius:10px;border:1px solid #e5e2da"><br>Print colado ✓ — toque em <b>Ler documento</b>`}
+async function adocColar(){try{if(!navigator.clipboard||!navigator.clipboard.read)throw new Error('x');const its=await navigator.clipboard.read();
+    for(const it of its){const t=it.types.find(x=>x.startsWith('image/'));if(t){adocSetImg(await it.getType(t));return}
+      if(it.types.includes('text/plain')){const tx=await (await it.getType('text/plain')).text();const ta=document.getElementById('adoct');if(ta&&tx.trim()){ta.value=tx;toast('Texto colado ✓');return}}}
+    toast('Não há imagem copiada. Copie o print e tente de novo.')}catch(e){toast('Não consegui colar. Escolha o print em "Escolher arquivo" › Fototeca.')}}
+document.addEventListener('paste',e=>{const sh=document.getElementById('sheet');if(!sh||!sh.classList.contains('on')||!document.getElementById('adocf'))return;
+  const f=[...((e.clipboardData&&e.clipboardData.files)||[])].find(x=>x.type.startsWith('image/'));if(f){e.preventDefault();adocSetImg(f)}});
 function aluMapNome(n){const k=norm(n);const im=imAtual();const pad=((im&&im.itensPadrao)||[]).map(x=>x.nome);
   const chave=[['aluguel|locacao','aluguel'],['condom','condom'],['iptu','iptu'],['\\bgas\\b','gas'],['agua|esgoto','agua'],['seguro|incendio','seguro'],['fundo de reserva','fundo de reserva'],['luz|energia','energia']];
   for(const [re,t] of chave){if(new RegExp(re).test(k)){const p=pad.find(x=>norm(x).includes(t)||new RegExp(re).test(norm(x)));if(p)return p}}
@@ -2090,6 +2101,7 @@ document.addEventListener('click',async ev=>{
     case 'aitem':abrirAluItem(b.dataset.i);break;
     case 'adoc':aluDocSheet(b.dataset.m);break;
     case 'adocgo':aluDocLer(b);break;
+    case 'adocpaste':adocColar();break;
     case 'adocvoltar':aluDocSheet(S.adocModo);break;
     case 'adocck':if(S.adocModo!=='cond')adocSync();S.adoc.itens[+b.dataset.i].ok=b.checked;S.adocModo==='cond'?condLista():aluDocLista();break;
     case 'adocsave':aluDocSalvar();break;
