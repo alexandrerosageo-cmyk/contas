@@ -1441,8 +1441,15 @@ async function fqImpIgnorar(i){fqImpSync();const x=S.fqImp[i];if(!x)return;const
   try{await S.db.doc('cfg/fq').set(S.fqCfg);toast(`"${x.nome}" não será mais sugerido`)}catch(e){dbErr(e)}}
 
 /* ---------- Aluguéis: ler boleto/demonstrativo e conferir condomínio ---------- */
-async function ocrImagem(src){const T=await import('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.esm.min.js');const w=await T.createWorker('por');
-  try{await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});const r=await w.recognize(src);return r.data.text.split(/\r?\n/)}finally{await w.terminate()}}
+function carregaScript(u){return new Promise((ok,ko)=>{const sc=document.createElement('script');sc.src=u;sc.onload=ok;sc.onerror=()=>ko(new Error('Sem internet para baixar o leitor de imagem'));document.head.appendChild(sc)})}
+async function reduzImagem(src,max=1800){let img;if(src instanceof HTMLCanvasElement)return src;
+  if(typeof createImageBitmap==='function'){try{img=await createImageBitmap(src)}catch(e){img=null}}
+  if(!img){img=await new Promise((ok,ko)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>ko(new Error('Não consegui abrir a imagem (formato não suportado)'));im.src=URL.createObjectURL(src)})}
+  const w=img.width,h=img.height,k=Math.min(1,max/Math.max(w,h));const cv=document.createElement('canvas');cv.width=Math.round(w*k);cv.height=Math.round(h*k);
+  const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);return cv}
+async function ocrImagem(src){if(!window.Tesseract)await carregaScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+  const cv=await reduzImagem(src);const w=await window.Tesseract.createWorker('por');
+  try{await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});const r=await w.recognize(cv);return r.data.text.split(/\r?\n/)}finally{await w.terminate()}}
 async function lerDocLinhas(file,status){const nm=(file.name||'').toLowerCase();
   if((file.type||'').startsWith('image/')||/\.(png|jpe?g|heic|webp|gif)$/.test(nm)){status('Lendo a imagem (OCR)… pode levar uns segundos');return ocrImagem(file)}
   let L=await lerExtratoArquivo(file);
@@ -1485,7 +1492,7 @@ function aluDocSheet(modo){const im=imAtual();S.adocModo=modo;
   <div class="actions"><button class="btn" data-act="adocgo">Ler documento</button></div>`)}
 async function aluDocLer(b){const f=(document.getElementById('adocf').files||[])[0];const txt=document.getElementById('adoct').value;const st=t=>{const e=document.getElementById('adocst');if(e)e.textContent=t};
   b.disabled=true;b.textContent='Lendo…';let L=[];
-  try{if(f)L=await lerDocLinhas(f,st);if(txt.trim())L=L.concat(txt.split(/\r?\n/))}catch(e){console.error(e);b.disabled=false;b.textContent='Ler documento';st('');toast('Não consegui ler esse arquivo. Tente outro formato ou cole o texto.');return}
+  try{if(f)L=await lerDocLinhas(f,st);if(txt.trim())L=L.concat(txt.split(/\r?\n/))}catch(e){console.error(e);b.disabled=false;b.textContent='Ler documento';st('Não consegui ler: '+((e&&e.message)||e)+'. Tente um print (captura de tela) em vez de foto, um PDF, ou cole o texto.');toast('Não consegui ler esse arquivo.');return}
   if(!L.length){b.disabled=false;b.textContent='Ler documento';toast('Escolha um arquivo ou cole o texto');return}
   const r=docItens(L);if(S.adocModo==='cond'){for(const it of r.itens)it.quem=classCond(it)}S.adoc=r;
   if(!r.itens.length){b.disabled=false;b.textContent='Ler documento';st('Não encontrei valores nesse documento. Se for foto, tente um print mais nítido, ou cole o texto.');return}
