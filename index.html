@@ -1439,6 +1439,91 @@ async function fqImpIgnorar(i){fqImpSync();const x=S.fqImp[i];if(!x)return;const
   S.fqCfg={...(S.fqCfg||{}),ignorar:[...ig]};for(const y of S.fqImp)if(norm(y.nome)===norm(x.nome)){y.ok=false;y.ign=true}fqImpLista();
   try{await S.db.doc('cfg/fq').set(S.fqCfg);toast(`"${x.nome}" não será mais sugerido`)}catch(e){dbErr(e)}}
 
+/* ---------- Aluguéis: ler boleto/demonstrativo e conferir condomínio ---------- */
+async function ocrImagem(src){const T=await import('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.esm.min.js');const w=await T.createWorker('por');
+  try{await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});const r=await w.recognize(src);return r.data.text.split(/\r?\n/)}finally{await w.terminate()}}
+async function lerDocLinhas(file,status){const nm=(file.name||'').toLowerCase();
+  if((file.type||'').startsWith('image/')||/\.(png|jpe?g|heic|webp|gif)$/.test(nm)){status('Lendo a imagem (OCR)… pode levar uns segundos');return ocrImagem(file)}
+  let L=await lerExtratoArquivo(file);
+  if((nm.endsWith('.pdf'))&&L.filter(l=>/\d,\d{2}/.test(l)).length<2){status('PDF escaneado: lendo como imagem…');
+    const lib=await import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_V}/build/pdf.min.mjs`);if(!lerPDF.port)await lerPDF(await file.arrayBuffer()).catch(()=>{});lib.GlobalWorkerOptions.workerPort=lerPDF.port;
+    const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;L=[];
+    for(let p=1;p<=Math.min(pdf.numPages,4);p++){const pg=await pdf.getPage(p);const vp=pg.getViewport({scale:2});const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;
+      await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;L=L.concat(await ocrImagem(cv))}}
+  return L}
+function docItens(linhas){const itens=[];let total=null,venc=null,secao=null;
+  const LIXO=/(c[óo]digo|linha digit|nosso n[úu]mero|ag[êe]ncia|benefici|sacado|pagador|cpf|cnpj|autentica|banco|instru[çc]|juros|multa ap[óo]s|ap[óo]s o venc|mora|desconto at[ée]|documento n|n[º°o]\s*doc|p[áa]gina|emiss[ãa]o|compet[êe]ncia|refer[êe]ncia:|saldo anterior|cr[ée]dito anterior|endere[çc]o)/i;
+  for(const raw of linhas){const l=(raw||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();if(!l)continue;
+    const vm=l.match(/vencimento[^0-9]{0,15}(\d{2})\/(\d{2})\/(\d{2,4})/i);if(vm)venc=`${vm[3].length===2?'20'+vm[3]:vm[3]}-${vm[2]}-${vm[1]}`;
+    const am=[...l.matchAll(/(-|\()?\s?(?:R\$\s?)?(\d{1,3}(?:\.\d{3})*,\d{2})\)?\s?([CD])?(?![\d,])/g)];
+    if(!am.length){const n=norm(l);if(/extraordin|propriet|fundo de (reserva|obra)|chamada/.test(n)&&n.length<60)secao='prop';else if(/ordinari|inquilin|locatari|morador|despesas (de )?(manutencao|custeio|consumo)/.test(n)&&n.length<60)secao='inq';continue}
+    if(/total|valor do documento|valor cobrado|valor a pagar|a pagar\b|subtotal/i.test(l)){if(/total geral|valor do documento|total a pagar|valor a pagar|valor cobrado|^total\b/i.test(l)){const a=am[am.length-1];total=parseVal(a[2])}if(!/subtotal/i.test(l))continue;else continue}
+    if(LIXO.test(l)||/\d{5}\.\d{5}/.test(l))continue;
+    const a=am[am.length-1];let v=parseVal(a[2]);if(isNaN(v)||!v)continue;if(a[1]||/desconto|abatimento|cr[ée]dito|bonifica/i.test(l))v=-Math.abs(v);
+    let nome=l.replace(/(-|\()?\s?(?:R\$\s?)?\d{1,3}(?:\.\d{3})*,\d{2}\)?\s?[CD]?/g,' ').replace(/^\s*[\d.\-\/]+\s+/,'').replace(/[.:_·]{2,}/g,' ').replace(/\s+/g,' ').trim().replace(/[-:]+$/,'').trim();
+    if(nome.length<3||!/[A-Za-zÀ-ú]{3}/.test(nome))continue;
+    itens.push({nome,v:Math.round(v*100)/100,secao,ok:true})}
+  return {itens,total,venc}}
+/* Lei 8.245/91 — art. 22 (locador: despesas extraordinárias) e art. 23 (locatário: despesas ordinárias) */
+const COND_PROP=/(extraordin|obra|reforma|benfeitori|fachada|impermeabiliz|fundo de reserva|fundo de obra|fundo de melhoria|chamada|taxa extra|cota extra|rateio extra|contribui[çc][ãa]o extra|indeniza|rescis[ãa]o trabalhista|equipamento|instala[çc][ãa]o de|aquisi[çc][ãa]o|compra de|moderniza|substitui[çc][ãa]o (de|do|dos)|paisagismo|decora|honor[áa]rios advoc|a[çc][ãa]o judicial|processo judicial|acordo judicial|estrutura|pintura (da )?(fachada|externa|predio|pr[ée]dio))/i;
+function classCond(it){if(COND_PROP.test(it.nome))return 'prop';return it.secao||'inq'}
+function motivoCond(it){const n=it.nome;if(/fundo de reserva/i.test(n))return 'Fundo de reserva: a constituição é do proprietário (art. 22, X, "g"). Só a reposição de valores usados em despesas ordinárias é do inquilino (art. 23, §1º, "i").';
+  if(/obra|reforma|fachada|pintura|impermeab|estrutura|benfeitori/i.test(n))return 'Obras, reformas e pintura de fachada são despesas extraordinárias do proprietário (art. 22, X, "a", "b" e "c").';
+  if(/indeniza|rescis/i.test(n))return 'Indenizações trabalhistas de dispensas anteriores à locação são do proprietário (art. 22, X, "d").';
+  if(/equipamento|instala|aquisi|compra|moderniza|substitui/i.test(n))return 'Instalação ou compra de equipamentos (segurança, incêndio, lazer, etc.) é despesa extraordinária do proprietário (art. 22, X, "e").';
+  if(/paisag|decora/i.test(n))return 'Decoração e paisagismo das áreas comuns são do proprietário (art. 22, X, "f").';
+  if(/chamada|extra/i.test(n))return 'Chamadas/taxas extras costumam bancar despesas extraordinárias, que são do proprietário (art. 22, X) — confira a finalidade na ata.';
+  if(it.secao==='prop')return 'O próprio documento lista este item como extraordinário / do proprietário.';
+  return 'Despesa extraordinária: em regra é do proprietário (art. 22, X).'}
+function aluDocSheet(modo){const im=imAtual();S.adocModo=modo;
+  fqSheet(`<div class="grab"></div><h3>${modo==='cond'?'🏢 Conferir condomínio':'📄 Ler boleto do aluguel'}<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <p class="hint">${modo==='cond'?`Envie o boleto ou demonstrativo do <b>condomínio</b> (PDF, foto ou print da tela). O app separa o que é despesa <b>ordinária</b> (de vocês, inquilinos) e <b>extraordinária</b> (do proprietário) e compara com o condomínio cobrado no aluguel de ${mesLabel(S.amesA)}.`:`Envie o boleto ou demonstrativo da imobiliária (PDF, foto, print da tela, Excel ou texto). O app separa os valores (aluguel, condomínio, IPTU, taxas…) e monta a composição de ${mesLabel(S.amesA)} — você confere antes de salvar.`}</p>
+  <div class="fld"><label>Arquivo, foto ou print</label><input class="inp" type="file" id="adocf" accept="image/*,application/pdf,.pdf,.xlsx,.csv,.txt,.ofx"></div>
+  <div class="fld"><label>…ou cole o texto</label><textarea class="inp" id="adoct" rows="4" placeholder="${modo==='cond'?'Água e esgoto 120,00\nFundo de reserva 45,00':'Aluguel 2.550,00\nCondomínio 767,52'}"></textarea></div>
+  <div class="hint" id="adocst"></div>
+  <div class="actions"><button class="btn" data-act="adocgo">Ler documento</button></div>`)}
+async function aluDocLer(b){const f=(document.getElementById('adocf').files||[])[0];const txt=document.getElementById('adoct').value;const st=t=>{const e=document.getElementById('adocst');if(e)e.textContent=t};
+  b.disabled=true;b.textContent='Lendo…';let L=[];
+  try{if(f)L=await lerDocLinhas(f,st);if(txt.trim())L=L.concat(txt.split(/\r?\n/))}catch(e){console.error(e);b.disabled=false;b.textContent='Ler documento';st('');toast('Não consegui ler esse arquivo. Tente outro formato ou cole o texto.');return}
+  if(!L.length){b.disabled=false;b.textContent='Ler documento';toast('Escolha um arquivo ou cole o texto');return}
+  const r=docItens(L);if(S.adocModo==='cond'){for(const it of r.itens)it.quem=classCond(it)}S.adoc=r;
+  if(!r.itens.length){b.disabled=false;b.textContent='Ler documento';st('Não encontrei valores nesse documento. Se for foto, tente um print mais nítido, ou cole o texto.');return}
+  S.adocModo==='cond'?condLista():aluDocLista()}
+function aluMapNome(n){const k=norm(n);const im=imAtual();const pad=((im&&im.itensPadrao)||[]).map(x=>x.nome);
+  const chave=[['aluguel|locacao','aluguel'],['condom','condom'],['iptu','iptu'],['\\bgas\\b','gas'],['agua|esgoto','agua'],['seguro|incendio','seguro'],['fundo de reserva','fundo de reserva'],['luz|energia','energia']];
+  for(const [re,t] of chave){if(new RegExp(re).test(k)){const p=pad.find(x=>norm(x).includes(t)||new RegExp(re).test(norm(x)));if(p)return p}}
+  const STOP=new Set(['consumo','taxa','de','da','do','valor','mensal','cobranca']);const tk=k.split(' ').filter(w=>w.length>=3&&!STOP.has(w));
+  const p=pad.find(x=>{const a=norm(x).split(' ').filter(w=>w.length>=3&&!STOP.has(w));return a.length&&a.some(w=>tk.includes(w))});return p||n}
+function aluDocLista(){const R=S.adoc;const sel=R.itens.filter(x=>x.ok);const soma=sel.reduce((a,x)=>a+x.v,0);
+  fqSheet(`<div class="grab"></div><h3>📄 Valores encontrados<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <p class="hint">Confira os nomes e valores e desmarque o que não for item da cobrança. ${R.venc?`Vencimento encontrado: <b>${R.venc.split('-').reverse().join('/')}</b>.`:''}</p>
+  <div class="list">${R.itens.map((x,i)=>`<div class="it" style="gap:8px;${x.ok?'':'opacity:.55'}"><input type="checkbox" data-act="adocck" data-i="${i}" ${x.ok?'checked':''} style="width:22px;height:22px;accent-color:var(--acc);flex:0 0 auto"><input class="inp adocn" data-i="${i}" value="${esc(aluMapNome(x.nome))}" style="flex:1;min-width:0;padding:7px 8px;font-weight:700"><input class="inp adocv" data-i="${i}" inputmode="decimal" value="${x.v.toFixed(2).replace('.',',')}" style="width:100px;padding:7px 8px;text-align:right"></div>`).join('')}</div>
+  <div class="card" style="padding:12px;margin-top:10px"><div style="display:flex;justify-content:space-between"><span>Soma dos itens marcados</span><b>${brl(soma)}</b></div>${R.total!=null?`<div style="display:flex;justify-content:space-between;margin-top:4px"><span>Total do documento</span><b>${brl(R.total)}</b></div>${Math.abs(R.total-soma)>0.01?`<div style="color:var(--bad);font-size:13px;margin-top:6px">Diferença de ${brl(R.total-soma)} — confira se faltou ou sobrou algum item.</div>`:'<div style="color:#1f6b45;font-size:13px;margin-top:6px">✓ Bate com o total do documento</div>'}`:''}</div>
+  <div class="actions"><button class="btn light" data-act="adocvoltar">Voltar</button><button class="btn" data-act="adocsave">Usar como composição de ${mesLabel(S.amesA)}</button></div>`)}
+function adocSync(){document.querySelectorAll('.adocn').forEach(e=>{const x=S.adoc.itens[+e.dataset.i];if(x)x.nome=e.value});document.querySelectorAll('.adocv').forEach(e=>{const x=S.adoc.itens[+e.dataset.i];const v=parseVal(e.value);if(x&&!isNaN(v))x.v=v})}
+async function aluDocSalvar(){adocSync();const im=imAtual();const R=S.adoc;const itens=R.itens.filter(x=>x.ok&&x.nome.trim()).map(x=>({nome:x.nome.trim(),v:Math.round(x.v*100)/100}));
+  if(!itens.length){toast('Marque ao menos um item');return}
+  try{await setAluDoc(im,S.amesA,d=>{d.itens=itens;if(R.venc)d.venc=R.venc});closeSheet();toast('Composição atualizada ✓')}catch(e){dbErr(e)}}
+function condCobrado(){const im=imAtual();const {itens}=aluItens(im,S.amesA);return itens.filter(x=>/condom|fundo|taxa extra|chamada|rateio/.test(norm(x.nome))).reduce((a,x)=>a+(+x.v||0),0)}
+function condLista(){const R=S.adoc;const its=R.itens.filter(x=>x.ok);const inq=its.filter(x=>x.quem==='inq').reduce((a,x)=>a+x.v,0),prop=its.filter(x=>x.quem==='prop').reduce((a,x)=>a+x.v,0);
+  const cob=condCobrado();const dif=Math.round((cob-inq)*100)/100;
+  fqSheet(`<div class="grab"></div><h3>🏢 Conferência do condomínio<button class="btn light sm" data-act="close">Fechar</button></h3>
+  <div class="card" style="padding:12px">
+   <div style="display:flex;justify-content:space-between"><span>Ordinárias (de vocês)</span><b>${brl(inq)}</b></div>
+   <div style="display:flex;justify-content:space-between;margin-top:4px"><span>Extraordinárias (do proprietário)</span><b>${brl(prop)}</b></div>
+   <div style="display:flex;justify-content:space-between;margin-top:4px;border-top:1px solid #eee;padding-top:6px"><span>Condomínio cobrado no aluguel de ${mesLabel(S.amesA)}</span><b>${brl(cob)}</b></div>
+   <div style="margin-top:8px;font-weight:800;color:${dif>0.01?'var(--bad)':'#1f6b45'}">${!cob?'Não achei "Condomínio" na composição deste mês do aluguel para comparar.':dif>0.01?`⚠️ Estão cobrando ${brl(dif)} a mais de vocês`:dif<-0.01?`Vocês estão pagando ${brl(-dif)} a menos que as ordinárias — confira se o mês do boleto é o mesmo.`:'✓ O valor cobrado de vocês bate com as despesas ordinárias'}</div></div>
+  <p class="hint">Toque em <b>Inquilino</b> / <b>Proprietário</b> para corrigir a classificação. Desmarque linhas que não são despesas.</p>
+  <div class="list">${R.itens.map((x,i)=>`<div class="it" style="flex-wrap:wrap;gap:6px;${x.ok?'':'opacity:.55'}"><input type="checkbox" data-act="adocck" data-i="${i}" ${x.ok?'checked':''} style="width:22px;height:22px;accent-color:var(--acc);flex:0 0 auto">
+    <div style="flex:1;min-width:0"><b style="font-size:14px">${esc(x.nome)}</b>${x.quem==='prop'?`<small style="display:block;color:var(--bad)">${esc(motivoCond(x))}</small>`:''}</div>
+    <div style="text-align:right"><b>${brl(x.v)}</b><div class="seg" style="margin-top:4px;width:180px;grid-template-columns:1fr 1fr">${[['inq','Inquilino'],['prop','Proprietário']].map(([k,l])=>`<button class="${x.quem===k?'on':''}" data-act="condq" data-i="${i}" data-q="${k}" style="padding:5px 4px;font-size:12px">${l}</button>`).join('')}</div></div></div>`).join('')}</div>
+  <p class="hint" style="margin-top:10px">Base: Lei do Inquilinato (8.245/91) — art. 22, X (extraordinárias = proprietário) e art. 23, XII e §1º (ordinárias = inquilino). Confira também o contrato e a ata do condomínio. Não é parecer jurídico.</p>
+  <div class="actions"><button class="btn light" data-act="condcopy">Copiar mensagem p/ imobiliária</button><button class="btn" data-act="condsave">Guardar conferência</button></div>`)}
+function condTexto(){const R=S.adoc;const its=R.itens.filter(x=>x.ok);const prop=its.filter(x=>x.quem==='prop');const inq=its.filter(x=>x.quem==='inq').reduce((a,x)=>a+x.v,0);const cob=condCobrado();
+  return `Olá! Conferindo o condomínio de ${mesLabel(S.amesA)} do imóvel ${imAtual().nome}:\n\nNo boleto do aluguel foi cobrado de nós ${brl(cob)} de condomínio, mas as despesas ordinárias (responsabilidade do inquilino, art. 23 da Lei 8.245/91) somam ${brl(inq)}.\n\n`+(prop.length?`Os itens abaixo são despesas extraordinárias, de responsabilidade do proprietário (art. 22, X):\n${prop.map(x=>`• ${x.nome}: ${brl(x.v)}`).join('\n')}\n\n`:'')+(cob-inq>0.01?`Pedimos, por favor, o ajuste/devolução de ${brl(cob-inq)}.`:'')+`\n\nObrigado!`}
+async function condSalvar(){const im=imAtual();const R=S.adoc;const its=R.itens.filter(x=>x.ok);const inq=its.filter(x=>x.quem==='inq').reduce((a,x)=>a+x.v,0),prop=its.filter(x=>x.quem==='prop').reduce((a,x)=>a+x.v,0);
+  try{await setAluDoc(im,S.amesA,d=>{d.cond={itens:its.map(x=>({nome:x.nome,v:x.v,quem:x.quem})),inq:Math.round(inq*100)/100,prop:Math.round(prop*100)/100,cobrado:condCobrado(),at:Date.now()}});closeSheet();toast('Conferência guardada ✓')}catch(e){dbErr(e)}}
+
 function finChips(){const w=S.fw;return `<div class="seg" style="margin-bottom:12px;grid-template-columns:1fr 1fr 1fr">${[['dai','Dai'],['alex','Alex'],['all','Juntos']].map(([k,t])=>`<button class="${w===k?'on':''}" data-act="fw" data-w="${k}">${t}</button>`).join('')}</div>`}
 function viewFin(){
   if(!S.fw)S.fw=(S.me==='Alex'?'alex':'dai');
@@ -1788,7 +1873,9 @@ function viewAlu(){
    <div class="split" style="margin-top:10px"><div class="who"><div class="n">Pago</div><div class="row"><span>${r.pag.length} pgto${r.pag.length===1?'':'s'}</span><span>${brl(r.pago)}</span></div></div><div class="who"><div class="n">Falta</div><div class="row"><span></span><span style="color:${r.falta>0?'var(--bad)':'inherit'}">${brl(r.falta)}</span></div></div></div>
    ${r.tot&&!r.quit?`<button class="btn" data-act="apag" style="width:100%;margin-top:12px;padding:13px">Registrar pagamento</button>`:''}</div>`;
   h+=`<div class="sec"><h2>Composição</h2><span>toque para editar</span></div><div class="list">`+r.itens.map((x,i)=>`<button class="it" data-act="aitem" data-i="${i}"><div class="x"><b>${esc(x.nome)}</b>${r.prev?'<small>previsto</small>':''}</div><div class="v" style="${x.v<0?'color:#1f6b45':''}">${brl(x.v)}</div></button>`).join('')+
-    `<button class="it" data-act="aitem" data-i="-1"><div class="x"><b style="color:var(--acc)">+ Adicionar item</b><small>taxa, desconto (valor negativo), consumo…</small></div></button></div>`;
+    `<button class="it" data-act="aitem" data-i="-1"><div class="x"><b style="color:var(--acc)">+ Adicionar item</b><small>taxa, desconto (valor negativo), consumo…</small></div></button></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><button class="btn light sm" data-act="adoc" data-m="alu">📄 Ler boleto / print</button><button class="btn light sm" data-act="adoc" data-m="cond">🏢 Conferir condomínio</button></div>`;
+  {const d=aluDoc(im,m);if(d&&d.cond){const c=d.cond;const dif=Math.round((c.cobrado-c.inq)*100)/100;h+=`<div class="card" style="padding:12px;margin-top:10px;${dif>0.01?'border:1.5px solid var(--bad)':''}"><b>🏢 Condomínio conferido</b><div style="font-size:13px;color:var(--ink2);margin-top:4px">Ordinárias (vocês) ${brl(c.inq)} · extraordinárias (proprietário) ${brl(c.prop)} · cobrado ${brl(c.cobrado)}</div><div style="font-weight:800;margin-top:4px;color:${dif>0.01?'var(--bad)':'#1f6b45'}">${dif>0.01?'⚠️ '+brl(dif)+' cobrados a mais':'✓ cobrança correta'}</div></div>`}}
   h+=`<div class="sec"><h2>Pagamentos</h2><span>vão para Contas</span></div><div class="list">`+(r.pag.length?r.pag.map(p=>`<div class="it"><div class="ic">${p.p==='Dai'?'🟠':p.p==='Ambos'?'🟠🔵':'🔵'}</div><div class="x"><b>${p.p==='Ambos'?`Dai ${brl(p.vDai||0)} + Alex ${brl(p.vAlex||0)}`:esc(p.p)+' pagou'}</b><small>${(p.d||'').split('-').reverse().join('/')} · ${p.tx==='planilha'?'já estava na planilha':'lançado em Contas'}${p.cd!=null?' · Dai '+pct(p.cd):''}</small></div><div class="v">${brl(p.v)}</div><button class="btn bad sm" data-act="apagdel" data-id="${esc(p.id)}" style="margin-left:6px;padding:6px 9px" aria-label="Excluir pagamento">✕</button></div>`).join(''):'<div class="empty">Nenhum pagamento registrado.</div>')+`</div>`;
   // histórico
   const ult=[];for(let k=0;k<12;k++){const mm=addMes(m,-k);if(!inRange(mm,im.desde,im.ate||addMes(m,0)))continue;ult.push(mm)}
@@ -1993,6 +2080,14 @@ document.addEventListener('click',async ev=>{
     case 'aprev':S.amesA=addMes(S.amesA,-1);render();break;
     case 'anext':S.amesA=addMes(S.amesA,1);render();break;
     case 'aitem':abrirAluItem(b.dataset.i);break;
+    case 'adoc':aluDocSheet(b.dataset.m);break;
+    case 'adocgo':aluDocLer(b);break;
+    case 'adocvoltar':aluDocSheet(S.adocModo);break;
+    case 'adocck':if(S.adocModo!=='cond')adocSync();S.adoc.itens[+b.dataset.i].ok=b.checked;S.adocModo==='cond'?condLista():aluDocLista();break;
+    case 'adocsave':aluDocSalvar();break;
+    case 'condq':S.adoc.itens[+b.dataset.i].quem=b.dataset.q;condLista();break;
+    case 'condcopy':navigator.clipboard.writeText(condTexto()).then(()=>toast('Mensagem copiada ✓'),()=>toast('Não consegui copiar'));break;
+    case 'condsave':condSalvar();break;
     case 'aitemsave':salvarAluItem(false);break;
     case 'aitemdel':salvarAluItem(true);break;
     case 'apag':abrirAluPag();break;
