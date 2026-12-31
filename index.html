@@ -989,7 +989,7 @@ function viewAcertos(){
   h+=`<div class="card set" style="margin-top:12px"><h4>Início da contagem</h4><p>Meses antes desta data não entram no saldo (por exemplo, se já estavam acertados).</p><div style="display:grid;grid-template-columns:1fr auto;gap:8px"><input class="inp" type="month" id="acini" value="${q.inicio}" style="min-width:0"><button class="btn sm" data-act="acinicio">Salvar</button></div></div>`;
   return h;
 }
-const APP_VER='31/12/2026 10:20';
+const APP_VER='31/12/2026 10:30';
 function viewAjustes(){
   const fx=(S.cfg&&S.cfg.fixas)||FIXAS_PADRAO;const url=APP_URL.startsWith('__')?'(link do app)':APP_URL;
   return `<div class="card set" style="display:flex;align-items:center;gap:12px"><div style="flex:1"><h4 style="margin:0">🔄 Atualizar app</h4><p style="margin:4px 0 0">Versão de <b>${APP_VER}</b></p></div><button class="btn" data-act="appupd">Atualizar</button></div>
@@ -1463,8 +1463,10 @@ async function lerDocLinhas(file,status){const nm=(file.name||'').toLowerCase();
     for(let p=1;p<=Math.min(pdf.numPages,4);p++){const pg=await pdf.getPage(p);const vp=pg.getViewport({scale:2});const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;
       await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;L=L.concat(await ocrImagem(cv))}}
   return L}
-function docItens(linhas){const itens=[];let total=null,venc=null,secao=null;const totais=[];
-  const LIXO=/(c[óo]digo|linha digit|nosso n[úu]mero|ag[êe]ncia|benefici|sacado|pagador|cpf|cnpj|autentica|banco|instru[çc]|juros|multa ap[óo]s|ap[óo]s o venc|mora|desconto at[ée]|documento n|n[º°o]\s*doc|p[áa]gina|emiss[ãa]o|compet[êe]ncia|refer[êe]ncia:|saldo anterior|cr[ée]dito anterior|endere[çc]o|\bmulta\b|\bjuros\b|\bvlr\.|esp[ée]cie|\bmoeda\b|^real$|\breal\b\s*$|desconto\s*\/\s*abatimento|outras dedu|outros acr[ée]scimos|mora\s*\/|valor cobrado|valor do documento|\(=\)|\(-\)|\(\+\))/i;
+function docItens(linhas){linhas=(()=>{const o=[];const so=/^\s*(-|\()?\s?(?:R\$\s?)?\d{1,3}(?:\.\d{3})*,\d{1,2}\)?\s*$/;
+    for(let i=0;i<linhas.length;i++){const l=(linhas[i]||'').trim(),n=(linhas[i+1]||'').trim();if(l&&/[A-Za-zÀ-ú]{3}/.test(l)&&!/\d,\d{2}/.test(l)&&so.test(n)){o.push(l+'  '+n);i++}else o.push(linhas[i])}return o.map(x=>(x||'').replace(/(\d),(\d)(?!\d)/g,'$1,$20'))})();
+  const itens=[];let total=null,venc=null,secao=null;const totais=[];
+  const LIXO=/(c[óo]digo|linha digit|nosso n[úu]mero|ag[êe]ncia|benefici|sacado|pagador|cpf|cnpj|autentica|banco|instru[çc]|juros|multa ap[óo]s|ap[óo]s o venc|mora|desconto at[ée]|documento n|n[º°o]\s*doc|p[áa]gina|data d[ae] emiss|emiss[ãa]o\s*:|compet[êe]ncia|refer[êe]ncia:|saldo anterior|cr[ée]dito anterior|endere[çc]o|\bmulta\b|\bjuros\b|\bvlr\.|esp[ée]cie|\bmoeda\b|^real$|\breal\b\s*$|desconto\s*\/\s*abatimento|outras dedu|outros acr[ée]scimos|mora\s*\/|valor cobrado|valor do documento|\(=\)|\(-\)|\(\+\))/i;
   for(const raw of linhas){const l=(raw||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();if(!l)continue;
     const vm=l.match(/vencimento[^0-9]{0,15}(\d{2})\/(\d{2})\/(\d{2,4})/i);if(vm)venc=`${vm[3].length===2?'20'+vm[3]:vm[3]}-${vm[2]}-${vm[1]}`;
     const am=[...l.matchAll(/(-|\()?\s?(?:R\$\s?)?(\d{1,3}(?:\.\d{3})*,\d{2})\)?\s?([CD])?(?![\d,])/g)];
@@ -1579,16 +1581,17 @@ function condLista(){const R=S.adoc;const A=condAnalise();S.condA=A;
    ${A.indevido.length?`<div style="font-size:13px;margin-top:4px">${A.indevido.map(x=>`• ${esc(x.nome)} ${brl(x.v)}`).join('<br>')}</div>`:''}</div>
   <p class="hint">💰 = entrou no valor cobrado de vocês. Toque em <b>Inquilino</b> / <b>Proprietário</b> para corrigir; desmarque linhas que não são despesas.</p>
   <div class="list">${R.itens.map((x,i)=>{const a=A.map[i]||{};return `<div class="it" style="flex-wrap:wrap;gap:6px;${x.ok?'':'opacity:.5'}${a.cob?';background:#f3f7f4':''}"><input type="checkbox" data-act="adocck" data-i="${i}" ${x.ok?'checked':''} style="width:22px;height:22px;accent-color:var(--acc);flex:0 0 auto">
-    <div style="flex:1;min-width:0"><b style="font-size:14px">${a.cob?'💰 ':''}${esc(x.nome)}</b><small style="display:block;color:var(--ink2)">${a.consumo?(a.par?'consumo · confere com '+esc(a.par):'consumo individual (fora do condomínio)'):x.ok&&A.achou?(a.cob?'cobrado de vocês':'não entrou na cobrança'):''}</small>${x.quem==='prop'&&!a.consumo?`<small style="display:block;color:var(--bad)">${esc(motivoCond(x))}</small>`:''}</div>
+    <div style="flex:1;min-width:0">${x.falta?`<input class="inp condnome" data-i="${i}" value="${esc(x.nome)}" style="padding:6px 8px;font-weight:700;font-size:14px" placeholder="o que é esse valor?">`:`<b style="font-size:14px">${a.cob?'💰 ':''}${esc(x.nome)}</b>`}<small style="display:block;color:var(--ink2)">${a.consumo?(a.par?'consumo · confere com '+esc(a.par):'consumo individual (fora do condomínio)'):x.ok&&A.achou?(a.cob?'cobrado de vocês':'não entrou na cobrança'):''}</small>${x.quem==='prop'&&!a.consumo?`<small style="display:block;color:var(--bad)">${esc(motivoCond(x))}</small>`:''}</div>
     <div style="text-align:right"><b>${brl(x.v)}</b>${a.consumo?'':`<div class="seg" style="margin-top:4px;width:180px;grid-template-columns:1fr 1fr">${[['inq','Inquilino'],['prop','Proprietário']].map(([k,l])=>`<button class="${x.quem===k?'on':''}" data-act="condq" data-i="${i}" data-q="${k}" style="padding:5px 4px;font-size:12px">${l}</button>`).join('')}</div>`}</div></div>`}).join('')}</div>
   <p class="hint" style="margin-top:10px">Base: Lei do Inquilinato (8.245/91) — art. 22, X (extraordinárias = proprietário) e art. 23, XII e §1º (ordinárias = inquilino). Confira também o contrato e a ata. Não é parecer jurídico.</p>
   <div class="actions"><button class="btn light" data-act="condcopy">Copiar mensagem p/ imobiliária</button><button class="btn" data-act="condsave">Guardar conferência</button></div>`)}
-function condTexto(){const A=S.condA||condAnalise();const im=imAtual();
+function condNomes(){document.querySelectorAll('.condnome').forEach(e=>{const x=S.adoc.itens[+e.dataset.i];if(x&&e.value.trim())x.nome=e.value.trim()})}
+function condTexto(){condNomes();const A=S.condA||condAnalise();const im=imAtual();
   let t=`Olá! Conferindo o boleto de ${mesLabel(S.amesA)} do imóvel ${im.nome}:\n\nNo boleto foi cobrado ${brl(A.C)} como condomínio (${A.cond.map(x=>x.nome+' '+brl(x.v)).join(' + ')}).\n`;
   if(A.achou)t+=`Pelo demonstrativo do condomínio, esse valor corresponde a: ${A.cob.map(x=>x.nome+' '+brl(x.v)).join('; ')}.\n\n`;
   if(A.indevido.length)t+=`Os itens abaixo são despesas extraordinárias, de responsabilidade do proprietário (Lei 8.245/91, art. 22, X), e não deveriam ser cobrados do inquilino:\n${A.indevido.map(x=>`• ${x.nome}: ${brl(x.v)}`).join('\n')}\n\nPedimos, por favor, o ajuste/devolução de ${brl(A.vIndev)}.\n`;
   return t+`\nObrigado!`}
-async function condSalvar(){const im=imAtual();const A=S.condA||condAnalise();
+async function condSalvar(){condNomes();const im=imAtual();const A=condAnalise();
   try{await setAluDoc(im,S.amesA,d=>{d.cond={itens:A.base.map(x=>({nome:x.nome,v:x.v,quem:x.quem,cob:!!x.cob})),inq:A.inq,prop:A.prop,cobrado:A.C,indevido:A.vIndev,achou:A.achou,at:Date.now()}});closeSheet();toast('Conferência guardada ✓')}catch(e){dbErr(e)}}
 
 function finChips(){const w=S.fw;return `<div class="seg" style="margin-bottom:12px;grid-template-columns:1fr 1fr 1fr">${[['dai','Dai'],['alex','Alex'],['all','Juntos']].map(([k,t])=>`<button class="${w===k?'on':''}" data-act="fw" data-w="${k}">${t}</button>`).join('')}</div>`}
