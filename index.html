@@ -351,8 +351,9 @@ function dataChanged(){_entCache=null;IDX=buildIndex(entries());render();maybeHa
 function wrapFirestore(fs,fdb){
   const qs=x=>({docs:x.docs.map(d=>({id:d.id,exists:true,data:()=>d.data()})),size:x.size,empty:x.empty,metadata:x.metadata});
   const ds=x=>({id:x.id,exists:x.exists(),data:()=>x.data(),metadata:x.metadata});
-  const D=p=>{const r=fs.doc(fdb,p);return{id:r.id,path:p,get:async()=>ds(await fs.getDoc(r)),set:d=>fs.setDoc(r,d),delete:()=>fs.deleteDoc(r),onSnapshot:(n,e)=>fs.onSnapshot(r,x=>n(ds(x)),e)}};
-  const C=p=>({path:p,doc:id=>D(p+'/'+(id||fs.doc(fs.collection(fdb,p)).id)),add:async d=>{const r=await fs.addDoc(fs.collection(fdb,p),d);return D(p+'/'+r.id)},onSnapshot:(n,e)=>fs.onSnapshot(fs.collection(fdb,p),x=>n(qs(x)),e)});
+  const retry=async f=>{for(let k=0;;k++){try{return await f()}catch(e){if(k<3&&e&&(e.code==='unavailable'||e.code==='deadline-exceeded'||e.code==='aborted')){await new Promise(r=>setTimeout(r,700*(k+1)));continue}throw e}}};
+  const D=p=>{const r=fs.doc(fdb,p);return{id:r.id,path:p,get:async()=>ds(await fs.getDoc(r)),set:d=>retry(()=>fs.setDoc(r,d)),delete:()=>retry(()=>fs.deleteDoc(r)),onSnapshot:(n,e)=>fs.onSnapshot(r,x=>n(ds(x)),e)}};
+  const C=p=>({path:p,doc:id=>D(p+'/'+(id||fs.doc(fs.collection(fdb,p)).id)),add:async d=>{const r=fs.doc(fs.collection(fdb,p));await retry(()=>fs.setDoc(r,d));return D(p+'/'+r.id)},onSnapshot:(n,e)=>fs.onSnapshot(fs.collection(fdb,p),x=>n(qs(x)),e)});
   return {doc:D,collection:C};
 }
 let unsubs=[];
