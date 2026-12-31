@@ -1444,10 +1444,10 @@ async function fqImpIgnorar(i){fqImpSync();const x=S.fqImp[i];if(!x)return;const
 
 /* ---------- Aluguéis: ler boleto/demonstrativo e conferir condomínio ---------- */
 function carregaScript(u){return new Promise((ok,ko)=>{const sc=document.createElement('script');sc.src=u;sc.onload=ok;sc.onerror=()=>ko(new Error('Sem internet para baixar o leitor de imagem'));document.head.appendChild(sc)})}
-async function reduzImagem(src,max=1800){let img;if(src instanceof HTMLCanvasElement)return src;
+async function reduzImagem(src,max=3200){let img;if(src instanceof HTMLCanvasElement)return src;
   if(typeof createImageBitmap==='function'){try{img=await createImageBitmap(src)}catch(e){img=null}}
   if(!img){img=await new Promise((ok,ko)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>ko(new Error('Não consegui abrir a imagem (formato não suportado)'));im.src=URL.createObjectURL(src)})}
-  const w=img.width,h=img.height,k=Math.min(1,max/Math.max(w,h));const cv=document.createElement('canvas');cv.width=Math.round(w*k);cv.height=Math.round(h*k);
+  const w=img.width,h=img.height,k=Math.min(2,max/Math.max(w,h));const cv=document.createElement('canvas');cv.width=Math.round(w*k);cv.height=Math.round(h*k);
   const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);return cv}
 async function ocrImagem(src){if(!window.Tesseract)await carregaScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
   const cv=await reduzImagem(src);const w=await window.Tesseract.createWorker('por');
@@ -1500,7 +1500,7 @@ async function aluDocLer(b){const f=(document.getElementById('adocf').files||[])
   try{if(f)L=await lerDocLinhas(f,st);if(txt.trim())L=L.concat(txt.split(/\r?\n/))}catch(e){console.error(e);b.disabled=false;b.textContent='Ler documento';st('Não consegui ler: '+((e&&e.message)||e)+'. Tente um print (captura de tela) em vez de foto, um PDF, ou cole o texto.');toast('Não consegui ler esse arquivo.');return}
   if(!L.length){b.disabled=false;b.textContent='Ler documento';toast('Escolha um arquivo ou cole o texto');return}
   const r=docItens(L);if(S.adocModo==='cond'){for(const it of r.itens)it.quem=classCond(it)}S.adoc=r;
-  if(!r.itens.length){b.disabled=false;b.textContent='Ler documento';st('Não encontrei valores nesse documento. Se for foto, tente um print mais nítido, ou cole o texto.');return}
+  if(!r.itens.length){b.disabled=false;b.textContent='Ler documento';st('Não encontrei valores. Se o print mostra a página inteira, a letra fica pequena demais: dê zoom na parte dos valores e tire outro print — ou, melhor, use o PDF (Compartilhar › Salvar em Arquivos e depois Escolher arquivo).');return}
   S.adocModo==='cond'?condLista():aluDocLista()}
 function adocSetImg(blob){S.adocPaste=new File([blob],'print.'+((blob.type||'image/png').split('/')[1]||'png'),{type:blob.type||'image/png'});const pv=document.getElementById('adocprev');
   if(pv)pv.innerHTML=`<img src="${URL.createObjectURL(blob)}" style="max-width:100%;max-height:180px;border-radius:10px;border:1px solid #e5e2da"><br>Print colado ✓ — toque em <b>Ler documento</b>`}
