@@ -989,10 +989,11 @@ function viewAcertos(){
   h+=`<div class="card set" style="margin-top:12px"><h4>Início da contagem</h4><p>Meses antes desta data não entram no saldo (por exemplo, se já estavam acertados).</p><div style="display:grid;grid-template-columns:1fr auto;gap:8px"><input class="inp" type="month" id="acini" value="${q.inicio}" style="min-width:0"><button class="btn sm" data-act="acinicio">Salvar</button></div></div>`;
   return h;
 }
-const APP_VER='31/12/2026 09:50';
+const APP_VER='31/12/2026 09:55';
 function viewAjustes(){
   const fx=(S.cfg&&S.cfg.fixas)||FIXAS_PADRAO;const url=APP_URL.startsWith('__')?'(link do app)':APP_URL;
-  return `<div class="card set"><h4>Quem está usando este celular</h4><div class="seg">${['Dai','Alex'].map(p=>`<button class="${S.me===p?'on':''}" data-act="setme" data-p="${p}">${p}</button>`).join('')}</div><p>Os lançamentos e capturas deste aparelho entram como pagos por <b>${esc(S.me||'—')}</b>.</p></div>
+  return `<div class="card set" style="display:flex;align-items:center;gap:12px"><div style="flex:1"><h4 style="margin:0">🔄 Atualizar app</h4><p style="margin:4px 0 0">Versão de <b>${APP_VER}</b></p></div><button class="btn" data-act="appupd">Atualizar</button></div>
+  <div class="card set"><h4>Quem está usando este celular</h4><div class="seg">${['Dai','Alex'].map(p=>`<button class="${S.me===p?'on':''}" data-act="setme" data-p="${p}">${p}</button>`).join('')}</div><p>Os lançamentos e capturas deste aparelho entram como pagos por <b>${esc(S.me||'—')}</b>.</p></div>
   <div class="card set"><h4>📲 Captura automática do Apple Pay</h4>
   <p>O iPhone não deixa sites lerem a Carteira, então usamos uma <b>Automação do app Atalhos</b> que abre este app a cada pagamento por aproximação, já com valor e loja.</p>
   <ol>
@@ -1023,7 +1024,6 @@ function viewAjustes(){
   <button class="btn light sm" data-act="bkmail">✉️ Enviar por e-mail agora</button></div>
   <div class="fld"><label>Link do envio por e-mail (Apps Script)</label><div style="display:grid;grid-template-columns:1fr auto;gap:8px"><input class="inp" id="bkurl" placeholder="https://script.google.com/macros/s/…/exec?token=…" value="${esc((S.cfg&&S.cfg.backupUrl)||'')}" style="min-width:0"><button class="btn light sm" data-act="bkurlsave">Salvar</button></div>
   <div class="hint">O envio automático todo dia 15 roda no Google, mesmo com o app fechado. O JSON serve para restaurar tudo em Ajustes → Importar.</div></div></div>
-  <div class="card set"><h4>Versão do app</h4><p>Esta tela está com a versão de <b>${APP_VER}</b>. Se pedimos uma mudança e ela não aparece, toque em atualizar.</p><button class="btn sm" data-act="appupd">🔄 Atualizar app agora</button></div>
   <div class="card set"><h4>Conta</h4><p>${S.local?'Modo local (sem Firebase).':'Conectado como <b>'+esc(S.email||'')+'</b>. Lançamentos sincronizam entre os celulares de vocês.'}</p>${S.local?'':'<button class="btn light sm" data-act="logout">Sair</button>'}
   <p>${IDX?IDX.length:0} lugares conhecidos para sugestão · ${entries().length} lançamentos no total.</p></div>`;
 }
