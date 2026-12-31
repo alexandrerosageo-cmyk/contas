@@ -989,7 +989,7 @@ function viewAcertos(){
   h+=`<div class="card set" style="margin-top:12px"><h4>Início da contagem</h4><p>Meses antes desta data não entram no saldo (por exemplo, se já estavam acertados).</p><div style="display:grid;grid-template-columns:1fr auto;gap:8px"><input class="inp" type="month" id="acini" value="${q.inicio}" style="min-width:0"><button class="btn sm" data-act="acinicio">Salvar</button></div></div>`;
   return h;
 }
-const APP_VER='31/12/2026 09:35';
+const APP_VER='31/12/2026 09:45';
 function viewAjustes(){
   const fx=(S.cfg&&S.cfg.fixas)||FIXAS_PADRAO;const url=APP_URL.startsWith('__')?'(link do app)':APP_URL;
   return `<div class="card set"><h4>Quem está usando este celular</h4><div class="seg">${['Dai','Alex'].map(p=>`<button class="${S.me===p?'on':''}" data-act="setme" data-p="${p}">${p}</button>`).join('')}</div><p>Os lançamentos e capturas deste aparelho entram como pagos por <b>${esc(S.me||'—')}</b>.</p></div>
@@ -1354,10 +1354,10 @@ function gerarFqRel(){const ano=document.getElementById('fqrano').value,doador=d
 
 /* ---------- importar extrato (Fome de Quê?) ---------- */
 const PDFJS_V='4.10.38';
-async function lerPDF(buf){const lib=await import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_V}/build/pdf.min.mjs`);
+async function lerPDF(buf,pwd){const lib=await import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_V}/build/pdf.min.mjs`);
   if(!lerPDF.port){const code=await (await fetch(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_V}/build/pdf.worker.min.mjs`)).text();lerPDF.port=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})),{type:'module'})}
   lib.GlobalWorkerOptions.workerPort=lerPDF.port;
-  const pdf=await lib.getDocument({data:buf}).promise;const out=[];
+  let pdf;try{pdf=await lib.getDocument({data:buf,password:pwd||S.pdfSenha||undefined}).promise}catch(e){if(e&&e.name==='PasswordException'){const er=new Error('senha');er.senha=true;er.errada=e.code===2;throw er}throw e}const out=[];
   for(let p=1;p<=pdf.numPages;p++){const pg=await pdf.getPage(p);const tc=await pg.getTextContent();const rows={};
     for(const it of tc.items){if(!it.str||!it.str.trim())continue;const y=Math.round(it.transform[5]/3)*3;(rows[y]=rows[y]||[]).push([it.transform[4],it.str])}
     for(const y of Object.keys(rows).map(Number).sort((a,b)=>b-a))out.push(rows[y].sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join('  '))}
@@ -1457,7 +1457,7 @@ async function lerDocLinhas(file,status){const nm=(file.name||'').toLowerCase();
   let L=await lerExtratoArquivo(file);
   if((nm.endsWith('.pdf'))&&L.filter(l=>/\d,\d{2}/.test(l)).length<2){status('PDF escaneado: lendo como imagem…');
     const lib=await import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_V}/build/pdf.min.mjs`);if(!lerPDF.port)await lerPDF(await file.arrayBuffer()).catch(()=>{});lib.GlobalWorkerOptions.workerPort=lerPDF.port;
-    const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;L=[];
+    const pdf=await lib.getDocument({data:await file.arrayBuffer(),password:S.pdfSenha||undefined}).promise;L=[];
     for(let p=1;p<=Math.min(pdf.numPages,4);p++){const pg=await pdf.getPage(p);const vp=pg.getViewport({scale:2});const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;
       await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;L=L.concat(await ocrImagem(cv))}}
   return L}
@@ -1492,12 +1492,14 @@ function aluDocSheet(modo){const im=imAtual();S.adocModo=modo;S.adocPaste=null;
   <div id="adocprev" class="hint" style="text-align:center"></div>
   <div class="hint" style="margin-bottom:8px">Copie o print (na miniatura do print: Copiar, ou nas Fotos: Compartilhar › Copiar) e toque no botão acima. Ou escolha abaixo em <b>Fototeca</b>.</div>
   <div class="fld"><label>Arquivo, foto ou print</label><input class="inp" type="file" id="adocf" accept="image/*,application/pdf,.pdf,.xlsx,.csv,.txt,.ofx"></div>
+  <div class="fld" id="adocpwf" style="display:none"><label>Senha do PDF</label><input class="inp" id="adocpw" type="password" autocomplete="off" placeholder="senha do boleto (ex.: números do CPF)"><label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-weight:600;font-size:13px"><input type="checkbox" id="adocpwlem" checked style="width:18px;height:18px;accent-color:var(--acc)"> Lembrar neste celular</label></div>
   <div class="fld"><label>…ou cole o texto</label><textarea class="inp" id="adoct" rows="4" placeholder="${modo==='cond'?'Água e esgoto 120,00\nFundo de reserva 45,00':'Aluguel 2.550,00\nCondomínio 767,52'}"></textarea></div>
   <div class="hint" id="adocst"></div>
   <div class="actions"><button class="btn" data-act="adocgo">Ler documento</button></div>`)}
-async function aluDocLer(b){const f=(document.getElementById('adocf').files||[])[0]||S.adocPaste;const txt=document.getElementById('adoct').value;const st=t=>{const e=document.getElementById('adocst');if(e)e.textContent=t};
+async function aluDocLer(b){const f=(document.getElementById('adocf').files||[])[0]||S.adocPaste;
+  const pw=document.getElementById('adocpw');if(pw&&pw.value){S.pdfSenha=pw.value;if(document.getElementById('adocpwlem').checked)lsSet('cc_pdfpw',pw.value);else localStorage.removeItem('cc_pdfpw')}else if(!S.pdfSenha){try{S.pdfSenha=JSON.parse(localStorage.getItem('cc_pdfpw')||'null')}catch(e){}}const txt=document.getElementById('adoct').value;const st=t=>{const e=document.getElementById('adocst');if(e)e.textContent=t};
   b.disabled=true;b.textContent='Lendo…';let L=[];
-  try{if(f)L=await lerDocLinhas(f,st);if(txt.trim())L=L.concat(txt.split(/\r?\n/))}catch(e){console.error(e);b.disabled=false;b.textContent='Ler documento';st('Não consegui ler: '+((e&&e.message)||e)+'. Tente um print (captura de tela) em vez de foto, um PDF, ou cole o texto.');toast('Não consegui ler esse arquivo.');return}
+  try{if(f)L=await lerDocLinhas(f,st);if(txt.trim())L=L.concat(txt.split(/\r?\n/))}catch(e){console.error(e);b.disabled=false;b.textContent='Ler documento';if(e&&e.senha){document.getElementById('adocpwf').style.display='';const i=document.getElementById('adocpw');i.focus();st(e.errada||S.pdfSenha?'Senha incorreta. Digite a senha do PDF e toque em Ler documento.':'Este PDF tem senha. Digite a senha e toque em Ler documento.');if(e.errada){S.pdfSenha=null;localStorage.removeItem('cc_pdfpw')}return}st('Não consegui ler: '+((e&&e.message)||e)+'. Tente um print (captura de tela) em vez de foto, um PDF, ou cole o texto.');toast('Não consegui ler esse arquivo.');return}
   if(!L.length){b.disabled=false;b.textContent='Ler documento';toast('Escolha um arquivo ou cole o texto');return}
   const r=docItens(L);if(S.adocModo==='cond'){for(const it of r.itens)it.quem=classCond(it)}S.adoc=r;
   if(!r.itens.length){b.disabled=false;b.textContent='Ler documento';st('Não encontrei valores. Se o print mostra a página inteira, a letra fica pequena demais: dê zoom na parte dos valores e tire outro print — ou, melhor, use o PDF (Compartilhar › Salvar em Arquivos e depois Escolher arquivo).');return}
